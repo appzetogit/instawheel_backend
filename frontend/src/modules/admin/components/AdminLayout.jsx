@@ -1316,11 +1316,11 @@ const AdminLayout = () => {
                   animate={{ opacity: 1, x: 0 }}
                   className="flex flex-col"
                 >
-                  <h3 className="text-sm font-bold leading-tight text-slate-900 tracking-tight">
+                  <h3 className="text-sm font-bold leading-tight tracking-tight" style={{ color: "#FFFFFF" }}>
                     {mode === OWNER_MODE ? 'Owner Panel' : appName || 'InstaaWheels'}
                   </h3>
                   <div className="mt-0.5 flex items-center gap-1.5">
-                    <span className="text-[9px] font-bold uppercase tracking-wider text-slate-500">
+                    <span className="text-[9px] font-bold uppercase tracking-wider" style={{ color: "rgba(255,255,255,0.65)" }}>
                       {mode === OWNER_MODE ? 'Fleet Console' : 'System Hub'}
                     </span>
                   </div>
