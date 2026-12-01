@@ -30,4 +30,4 @@ function init(options) {
   return state;
 }
 
-init();
+init(); 
