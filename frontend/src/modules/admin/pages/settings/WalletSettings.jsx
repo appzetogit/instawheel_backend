@@ -11,6 +11,30 @@ import api from '../../../../shared/api/axiosInstance';
 
 const AMOUNT_FIELDS = [
   {
+    name: 'joining_bonus_for_bike_driver',
+    label: 'Joining bonus: bike driver (Rs)',
+    help: 'Credited once to the wallet of a bike driver when you approve them. Only paid while "Driver joining bonus" below is on. 0 = nothing.',
+    placeholder: '100',
+  },
+  {
+    name: 'joining_bonus_for_auto_driver',
+    label: 'Joining bonus: auto driver (Rs)',
+    help: 'Same, for auto drivers. 0 = nothing.',
+    placeholder: '100',
+  },
+  {
+    name: 'joining_bonus_for_car_driver',
+    label: 'Joining bonus: car driver (Rs)',
+    help: 'Same, for car drivers (sedan, MUV, SUV). 0 = nothing.',
+    placeholder: '150',
+  },
+  {
+    name: 'joining_bonus_for_driver',
+    label: 'Joining bonus: other vehicles (Rs)',
+    help: 'For any other vehicle, and for a class whose amount above is 0. A driver with several vehicle types gets the highest.',
+    placeholder: '0',
+  },
+  {
     name: 'driver_wallet_minimum_amount_to_get_an_order',
     label: 'Driver minimum balance to get orders',
     help: 'Driver app blocks new orders when wallet balance is below this amount. Use a negative value to allow cash debt.',
@@ -37,6 +61,11 @@ const AMOUNT_FIELDS = [
 ];
 
 const SWITCH_FIELDS = [
+  {
+    name: 'enable_joining_bonus_for_driver',
+    label: 'Driver joining bonus',
+    help: 'On: a driver gets the bonus below, once, when you approve them. Off: no bonus is paid.',
+  },
   {
     name: 'show_wallet_feature_for_driver',
     label: 'Driver wallet enabled',

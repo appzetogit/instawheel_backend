@@ -13,7 +13,14 @@ export const createDefaultAppSettings = () => ({
     minimum_amount_added_to_wallet: '500',
     enable_joining_bonus: '1',
     joining_bonus_for_user: '50',
-    joining_bonus_for_driver: '50',
+    // Driver joining bonus, paid once when an admin approves a driver. Off until
+    // an admin switches it on and sets amounts (Settings > Wallet).
+    enable_joining_bonus_for_driver: '0',
+    joining_bonus_for_bike_driver: '0',
+    joining_bonus_for_auto_driver: '0',
+    joining_bonus_for_car_driver: '0',
+    // Any other vehicle (e.g. a delivery truck).
+    joining_bonus_for_driver: '0',
     show_wallet_feature_on_mobile_app: '1',
     show_wallet_feature_for_driver: '1',
     show_wallet_feature_for_owner: '1',

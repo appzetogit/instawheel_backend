@@ -328,22 +328,27 @@ export const applyDriverWalletAdjustment = async ({
  *
  * Returns null when there was nothing to do, so callers can stay quiet.
  */
-// Fixed on purpose, not an admin setting. A driver on several classes gets the
-// richest of them; anything unrecognised falls back to DRIVER_JOINING_BONUS.
-const JOINING_BONUS_BY_CLASS = { bike: 100, auto: 100, car: 150 };
-
+// Set by the admin (Settings > Wallet): a switch, and an amount per vehicle
+// class. Off by default, so nothing is paid until an admin turns it on. A driver
+// on several classes gets the richest of them; a class with no amount of its
+// own (or an unrecognised one) falls back to the "other vehicles" amount.
 const resolveJoiningBonus = async (driverId) => {
+  const settings = await getWalletSettings();
   const driver = await Driver.findById(driverId).lean();
   const classes = driver ? await getDriverVehicleClasses(driver) : [];
-  const amounts = classes
-    .map((vehicleClass) => JOINING_BONUS_BY_CLASS[vehicleClass])
-    .filter((value) => Number.isFinite(value));
 
-  if (amounts.length > 0) {
-    return { amount: Math.max(...amounts), classes };
+  if (!isEnabledSetting(settings.enable_joining_bonus_for_driver, false)) {
+    return { amount: 0, classes };
   }
 
-  return { amount: normalizeAmount(env.driverWallet.joiningBonus), classes };
+  const amountOf = (key) => toNonNegativeNumber(settings[key], 0);
+  const fallback = amountOf('joining_bonus_for_driver');
+  const amounts = (classes.length ? classes : ['other']).map((vehicleClass) => {
+    const own = ['bike', 'auto', 'car'].includes(vehicleClass) ? amountOf(`joining_bonus_for_${vehicleClass}_driver`) : 0;
+    return own || fallback;
+  });
+
+  return { amount: normalizeAmount(Math.max(...amounts)), classes };
 };
 
 /**
