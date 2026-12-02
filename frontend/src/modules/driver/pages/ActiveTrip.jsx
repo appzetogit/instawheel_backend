@@ -1031,6 +1031,7 @@ const ActiveTrip = () => {
     });
     const [otp, setOtp] = useState(['', '', '', '']);
     const [otpError, setOtpError] = useState('');
+    const otpSubmittingRef = React.useRef(false);
     const [selectedRating, setSelectedRating] = useState(0);
     const [driverPaymentStatus, setDriverPaymentStatus] = useState('pending');
     const [selectedPaymentMode, setSelectedPaymentMode] = useState('');
@@ -1445,7 +1446,6 @@ const ActiveTrip = () => {
 
     const displayFare = liveRequest?.fare || tripData.fare;
     const fareAmount = parseFareAmount(displayFare);
-    const expectedOtp = String(liveRaw?.otp || liveRequest?.otp || effectiveState?.otp || '');
     const waitingPricing = liveRaw?.pricingSnapshot || liveRequest?.raw?.pricingSnapshot || effectiveState?.pricingSnapshot || {};
     const allowedPaymentModes = (() => {
         const rawItems = Array.isArray(waitingPricing?.allowed_payment_methods) ? waitingPricing.allowed_payment_methods : [];
@@ -1822,35 +1822,24 @@ const ActiveTrip = () => {
             return;
         }
 
-        let resolvedExpectedOtp = String(expectedOtp || '');
-
-        try {
-            const driverToken = getLocalDriverToken();
-            const endpoint = isParcel ? '/deliveries/active/me' : '/rides/active/me';
-            const response = await api.get(endpoint, withDriverAuthorization(driverToken));
-            const latestActiveJob = unwrapApiPayload(response);
-            const latestRideId = getJobRideId(latestActiveJob);
-
-            if (latestRideId && String(latestRideId) === String(rideId || routeRideId || '')) {
-                resolvedExpectedOtp = String(latestActiveJob?.otp || resolvedExpectedOtp || '');
-
-                const latestPersistedState = buildPersistedTripState(latestActiveJob, {
-                    phase,
-                    arrivedAt: localArrivedAt || latestActiveJob?.arrivedAt || '',
-                });
-
-                if (latestPersistedState) {
-                    setHydratedTripState(latestPersistedState);
-                    writeStoredActiveTripSnapshot(latestPersistedState);
-                }
-            }
-        } catch {
-            // Fall back to the currently hydrated OTP if the refresh request fails.
+        // The server checks the PIN, not this app: the trip only starts if the
+        // passenger's PIN is right, whatever this screen does.
+        if (!rideId || otpSubmittingRef.current) {
+            return;
         }
 
-        if (String(enteredOtp) !== resolvedExpectedOtp) {
-            setOtpError('Wrong PIN. Ask the passenger again.');
+        otpSubmittingRef.current = true;
+        try {
+            await api.patch(
+                `/rides/${rideId}/status`,
+                { status: 'started', otp: String(enteredOtp) },
+                withDriverAuthorization(getLocalDriverToken()),
+            );
+        } catch (error) {
+            setOtpError(error?.response?.data?.message || 'Could not verify the PIN. Check your connection and try again.');
             return;
+        } finally {
+            otpSubmittingRef.current = false;
         }
 
         setOtpError('');
@@ -1873,19 +1862,6 @@ const ActiveTrip = () => {
         if (optimisticSnapshot) {
             writeStoredActiveTripSnapshot(optimisticSnapshot);
             setHydratedTripState(optimisticSnapshot);
-        }
-
-        try {
-            if (rideId) {
-                const driverToken = getLocalDriverToken();
-                await api.patch(
-                    `/rides/${rideId}/status`,
-                    { status: 'started' },
-                    withDriverAuthorization(driverToken),
-                );
-            }
-        } catch {
-            // Keep the optimistic local state; socket/live hydration will reconcile when available.
         }
 
         publishRideStatus('started');
@@ -2220,13 +2196,8 @@ const ActiveTrip = () => {
 
         const enteredOtp = nextOtp.join('');
 
-        if (enteredOtp.length === 4 && expectedOtp && enteredOtp === expectedOtp) {
-            setTimeout(() => startTripAfterOtp(enteredOtp), 250);
-            return;
-        }
-
-        if (enteredOtp.length === 4 && expectedOtp) {
-            setOtpError('Incorrect PIN. Please enter the PIN shown to the passenger.');
+        if (enteredOtp.length === 4) {
+            startTripAfterOtp(enteredOtp);
         }
     };
 

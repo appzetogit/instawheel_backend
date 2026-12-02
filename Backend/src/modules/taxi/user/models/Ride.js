@@ -434,6 +434,9 @@ const rideSchema = new mongoose.Schema(
       minlength: 4,
       maxlength: 4,
     },
+    // Wrong start-OTP tries by the driver, so the 4 digits cannot be guessed.
+    startOtpFailures: { type: Number, default: 0, min: 0 },
+    startOtpLastFailedAt: { type: Date, default: null },
     driverPaymentCollection: {
       provider: {
         type: String,

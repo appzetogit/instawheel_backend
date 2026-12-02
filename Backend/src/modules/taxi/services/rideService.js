@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import { ApiError } from '../../../utils/ApiError.js';
 import { getOrLoadCachedValue } from '../../../utils/cache.js';
@@ -2203,7 +2204,44 @@ export const saveParcelProof = async ({ rideId, driverId, stage, imageUrl }) => 
   return ride;
 };
 
-export const updateRideLifecycle = async ({ rideId, driverId, nextStatus, paymentMethod, collectedVia }) => {
+// The driver may try the start OTP this many times, then must wait before more tries.
+const START_OTP_MAX_FAILURES = 5;
+const START_OTP_LOCK_MS = 10 * 60 * 1000;
+
+/**
+ * The trip starts only when the driver gives the rider's 4-digit PIN. Checked
+ * here, on the server: a check inside the driver app alone passes whatever
+ * anyone types (or skips it entirely). Compared in constant time, and wrong
+ * tries are counted so the PIN cannot be brute-forced.
+ */
+export const assertStartOtp = async (ride, otp) => {
+  const expected = String(ride.otp || '');
+  if (!/^\d{4}$/.test(expected)) return; // a ride booked before OTPs existed has none to ask for
+
+  const lastFailedAt = ride.startOtpLastFailedAt ? new Date(ride.startOtpLastFailedAt).getTime() : 0;
+  const lockedOut = Number(ride.startOtpFailures || 0) >= START_OTP_MAX_FAILURES;
+  if (lockedOut && Date.now() - lastFailedAt < START_OTP_LOCK_MS) {
+    throw new ApiError(429, 'Too many wrong OTP attempts. Try again in a few minutes.');
+  }
+
+  const given = Buffer.from(String(otp ?? '').trim());
+  const wanted = Buffer.from(expected);
+  const matches = given.length === wanted.length && crypto.timingSafeEqual(given, wanted);
+
+  if (!matches) {
+    // A wait that has passed starts the count again.
+    const failures = lockedOut ? 1 : Number(ride.startOtpFailures || 0) + 1;
+    await Ride.updateOne({ _id: ride._id }, { $set: { startOtpFailures: failures, startOtpLastFailedAt: new Date() } });
+    throw new ApiError(400, given.length ? 'Wrong OTP. Ask the passenger for their 4 digit PIN.' : "Enter the passenger's 4 digit OTP to start the trip.");
+  }
+
+  if (Number(ride.startOtpFailures || 0) > 0) {
+    ride.startOtpFailures = 0;
+    ride.startOtpLastFailedAt = null;
+  }
+};
+
+export const updateRideLifecycle = async ({ rideId, driverId, nextStatus, paymentMethod, collectedVia, otp }) => {
   const config = rideStatusConfig[nextStatus];
 
   if (!config) {
@@ -2220,6 +2258,12 @@ export const updateRideLifecycle = async ({ rideId, driverId, nextStatus, paymen
 
   if (!config.allowedCurrent.includes(ride.liveStatus)) {
     throw new ApiError(409, `Ride cannot move from ${ride.liveStatus} to ${nextStatus}`);
+  }
+
+  // Only the move into "started" asks for the PIN; repeating it on a trip that
+  // is already started (a retry after a dropped response) does not.
+  if (nextStatus === RIDE_LIVE_STATUS.STARTED && ride.liveStatus !== RIDE_LIVE_STATUS.STARTED) {
+    await assertStartOtp(ride, otp);
   }
 
   ride.liveStatus = nextStatus;
