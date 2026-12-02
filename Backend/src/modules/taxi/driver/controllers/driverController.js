@@ -77,6 +77,7 @@ import {
 } from "../services/poolingOnboardingService.js";
 import { verifyAccessToken } from "../../services/tokenService.js";
 import { clearDriverActiveRideIfStale } from "../../services/rideService.js";
+import { serializeExtraDays } from '../../services/outstationExtraDayService.js';
 import { getWalletSettings } from "../../services/appSettingsService.js";
 import { RIDE_LIVE_STATUS, RIDE_STATUS } from "../../constants/index.js";
 import {
@@ -2686,6 +2687,7 @@ const serializeDriverScheduledRide = (ride = {}, currentDriverId = "") => ({
   scheduledAt: ride.scheduledAt || null,
   parcel: ride.parcel || null,
   intercity: ride.intercity || null,
+  extraDays: serializeExtraDays(ride),
   driverId: ride.driverId ? String(ride.driverId) : null,
   isAssignedToCurrentDriver:
     Boolean(ride.driverId) && String(ride.driverId) === String(currentDriverId || ""),

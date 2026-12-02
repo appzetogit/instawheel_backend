@@ -315,9 +315,10 @@ export const BookingDetailsDrawer = ({ booking, onClose }) => {
           {!pool ? (
             <>
               <Section icon={IndianRupee} title="Fare breakdown">
-                <Line label="Base fare" value={f.baseFare || f.totalFare - (f.waitingCharge + f.tollCharges + f.airportFee + f.platformFee) + f.promoDiscount} />
+                <Line label="Base fare" value={f.baseFare || f.totalFare - (f.waitingCharge + f.tollCharges + (f.extraDayAmount || 0) + f.airportFee + f.platformFee) + f.promoDiscount} />
                 {f.waitingCharge ? <Line label={`Waiting charge (${f.waitingMinutes} min)`} value={f.waitingCharge} /> : null}
                 {f.tollCharges ? <Line label="Toll" value={f.tollCharges} /> : null}
+                {f.extraDayAmount ? <Line label={`Extra days (${f.extraDays} x ${money(f.extraDayCharge)})`} value={f.extraDayAmount} /> : null}
                 {f.airportFee ? <Line label="Airport fee" value={f.airportFee} /> : null}
                 {f.surgeMultiplier > 1 ? <Line label={`Surge x${f.surgeMultiplier}`} value={0} /> : null}
                 {f.platformFee ? <Line label="Platform fee" value={f.platformFee} /> : null}
@@ -327,6 +328,7 @@ export const BookingDetailsDrawer = ({ booking, onClose }) => {
                   <div className="mt-3 rounded-lg bg-gray-50 p-3">
                     <Line label="InstaaWheels commission" value={f.commission} />
                     <Line label="Driver earnings" value={f.driverEarnings} />
+                    {f.extraDayAmount ? <Line label={`Extra-day split: admin ${money(f.extraDayAdminShare)} / driver ${money(f.extraDayDriverShare)}`} value={f.extraDayAmount} /> : null}
                   </div>
                 ) : null}
               </Section>

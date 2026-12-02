@@ -461,9 +461,14 @@ export const settleCompletedRideWallet = async ({ rideId }) => {
     // Tolls in the fare are the driver's: they paid them at the plaza, so no
     // commission is taken on them.
     const tolls = Math.min(Math.max(0, Number(ride.tollCharges?.total) || 0), fare);
+    // Extra days of an outstation round trip carry their own admin cut
+    // (ride.extraDays.adminShare, which can be the whole amount), so they are
+    // kept out of the normal commission and the cut is added back below.
+    const extraDayAmount = Math.min(Math.max(0, Number(ride.extraDays?.amount) || 0), Math.max(0, fare - tolls));
+    const extraDayAdminShare = Math.min(Math.max(0, Number(ride.extraDays?.adminShare) || 0), extraDayAmount);
     const commissionConfig = await resolveCommissionConfigForRide(ride, session);
     const tripCommission = computeCommissionAmount({
-      fare: Math.round((fare - tolls) * 100) / 100,
+      fare: Math.round((fare - tolls - extraDayAmount) * 100) / 100,
       type: commissionConfig.type,
       value: commissionConfig.value,
     });
@@ -493,7 +498,8 @@ export const settleCompletedRideWallet = async ({ rideId }) => {
 
     const waivedCommission = coveringSubscription ? tripCommission : 0;
     const chargeableCommission = coveringSubscription ? 0 : tripCommission;
-    const commissionAmount = Math.min(Math.round((chargeableCommission + platformFee) * 100) / 100, fare);
+    // The extra-day cut is admin's own charge, not the driver's subscription-waived commission.
+    const commissionAmount = Math.min(Math.round((chargeableCommission + platformFee + extraDayAdminShare) * 100) / 100, fare);
     const paymentMethod = normalizePaymentMethod(ride.paymentMethod);
     const driverEarnings = Math.max(Math.round((fare - commissionAmount) * 100) / 100, 0);
     const amount = paymentMethod === 'cash' ? -commissionAmount : driverEarnings;
@@ -543,6 +549,7 @@ export const settleCompletedRideWallet = async ({ rideId }) => {
         commissionType: normalizeCommissionType(commissionConfig.type),
         commissionValue: Number(commissionConfig.value || 0),
         tripCommission,
+        extraDayAdminShare,
         platformFee,
         subscriptionId: coveringSubscription ? String(coveringSubscription._id) : null,
         commissionWaived: waivedCommission,

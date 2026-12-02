@@ -21,6 +21,7 @@ import { consumeUserSubscriptionRide, resolveApplicableUserSubscription } from '
 import { applyPromoToRideInTransaction } from './promoService.js';
 import { ABSOLUTE_MAX_MULTIPLIER, getSurgeAt, getSurgeProfiles, surgeForVehicle } from './surgeService.js';
 import { estimateTolls, isRoundTripValue } from './tollService.js';
+import { buildRideExtraDays, quoteExtraDays, serializeExtraDays } from './outstationExtraDayService.js';
 import { classifyTrip } from './tripCategoryService.js';
 import { getTipSettings } from './appSettingsService.js';
 import { getBidRideSettings } from './transportSettingsService.js';
@@ -1136,6 +1137,7 @@ export const createRideRecord = async ({
   platformFee,
   surgeMultiplier,
   tollAmount,
+  extraDayAmount,
 }) => {
   const user = await User.findById(userId);
 
@@ -1175,7 +1177,7 @@ export const createRideRecord = async ({
     intercity,
   });
   const appToll = Math.max(0, Number(tollAmount) || 0);
-  const safeFare = rideTollCharges
+  let safeFare = rideTollCharges
     ? Math.round((Math.max(0, quotedFare - appToll) + rideTollCharges.total) * 100) / 100
     : quotedFare;
   const primaryVehicle = primaryVehicleTypeId
@@ -1219,6 +1221,21 @@ export const createRideRecord = async ({
     transportType: normalizedTransportType,
     vehicleTypeId: primaryVehicleTypeId,
   });
+  // Extra days of an outstation round trip, from the booked dates and this
+  // vehicle's tariff - the same treatment as tolls: whatever the app already put
+  // in its fare for them (`extraDayAmount`) comes out and the server's goes in.
+  const rideExtraDays = normalizeServiceType(serviceType) === 'intercity'
+    ? buildRideExtraDays(quoteExtraDays({
+        rule: pricingRule,
+        tripType: intercity?.tripType,
+        travelDate: intercity?.travelDate || intercity?.date,
+        returnDate: intercity?.returnDate || intercity?.returnAt,
+      }))
+    : null;
+  if (rideExtraDays) {
+    const appExtraDay = Math.max(0, Number(extraDayAmount) || 0);
+    safeFare = Math.round((Math.max(0, safeFare - appExtraDay) + rideExtraDays.amount) * 100) / 100;
+  }
   const normalizedPaymentMethod = normalizeRidePaymentMethod(paymentMethod);
   const resolvedRequestedPaymentMethod = allowedPaymentMethods.includes(normalizedPaymentMethod)
     ? normalizedPaymentMethod
@@ -1496,6 +1513,7 @@ export const createRideRecord = async ({
       pricingSnapshot,
       surge: rideSurge,
       ...(rideTollCharges ? { tollCharges: rideTollCharges } : {}),
+      ...(rideExtraDays ? { extraDays: rideExtraDays } : {}),
       trip_category: tripCategory,
       parcel: normalizeParcelPayload(parcel),
       intercity: normalizeIntercityPayload(intercity),
@@ -1561,6 +1579,7 @@ export const createRideRecord = async ({
             pricingSnapshot,
             surge: rideSurge,
             ...(rideTollCharges ? { tollCharges: rideTollCharges } : {}),
+            ...(rideExtraDays ? { extraDays: rideExtraDays } : {}),
             trip_category: tripCategory,
             parcel: normalizeParcelPayload(parcel),
             intercity: normalizeIntercityPayload(intercity),
@@ -1690,6 +1709,7 @@ export const serializeRideRealtime = (ride) => ({
   paymentMethod: ride.paymentMethod,
   collectedVia: ride.collectedVia || 'cash',
   tollCharges: serializeTollCharges(ride.tollCharges),
+  extraDays: serializeExtraDays(ride),
   // Driver's own static UPI handle + QR, exposed to the rider ONLY once admin
   // has verified it. The rider app uses this at ride-end to render a scannable
   // QR and a upi:// deep link. Never includes bank account number / IFSC.
@@ -1944,6 +1964,7 @@ export const listRideHistoryForIdentity = async ({ role, entityId, limit = 50, p
     status: ride.status,
     liveStatus: ride.liveStatus,
     fare: ride.fare,
+    extraDays: serializeExtraDays(ride),
     baseFare: Number(ride.baseFare || ride.fare || 0),
     bookingMode: ride.bookingMode || 'normal',
     biddingStatus: ride.biddingStatus || 'none',

@@ -348,6 +348,19 @@ const IncomingRideRequest = ({
               </div>
             )}
 
+            {isIntercity && Number(data.raw?.extraDays?.days) > 0 && (
+              <div className="mb-4 rounded-[18px] border border-amber-200 bg-amber-50 px-3 py-3">
+                <p className="text-[12px] font-extrabold text-amber-900">
+                  Multi-day trip: {data.raw.extraDays.tripDays} days
+                  {data.raw?.intercity?.returnDate ? `, return ${String(data.raw.intercity.returnDate).slice(0, 10)}` : ''}
+                </p>
+                <p className="mt-1 text-[11px] font-bold text-amber-800">
+                  {data.raw.extraDays.days} extra day(s) x Rs {data.raw.extraDays.chargePerDay} = Rs {data.raw.extraDays.amount} in the fare.
+                  Your share of the extra days: Rs {data.raw.extraDays.driverShare}.
+                </p>
+              </div>
+            )}
+
             <div className="mb-4 rounded-[20px] border border-slate-100 bg-slate-50/30 p-3">
               <div className="flex items-center gap-3">
                 <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-slate-100 text-slate-600 font-extrabold text-sm border border-slate-200/50">

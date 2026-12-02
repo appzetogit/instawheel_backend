@@ -4,6 +4,7 @@ import { Vehicle } from '../../admin/models/Vehicle.js';
 import { RIDE_STATUS } from '../../constants/index.js';
 import { resolveTransportDispatchConfig } from '../../services/transportSettingsService.js';
 import { serializeTollCharges } from '../../services/rideService.js';
+import { serializeExtraDays } from '../../services/outstationExtraDayService.js';
 
 /**
  * Offers this driver was dispatched but has not answered yet.
@@ -120,6 +121,7 @@ export const getPendingRideOffers = asyncHandler(async (req, res) => {
         paymentMethod: ride.paymentMethod,
         parcel: ride.parcel || null,
         intercity: ride.intercity || null,
+        extraDays: serializeExtraDays(ride),
         maxAttempts: rideDispatchConfig.maxAttempts,
         acceptRejectDurationSeconds: rideDispatchConfig.retryWindowSeconds,
         expiresInSeconds,

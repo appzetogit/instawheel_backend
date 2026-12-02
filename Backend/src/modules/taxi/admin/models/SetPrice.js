@@ -198,6 +198,27 @@ const setPriceSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    // Extra days on an outstation ROUND trip. The fare above covers the first
+    // day; every further day the rider keeps the vehicle is charged this much.
+    // 0 means extra days are not charged (the booking still goes through).
+    outstation_extra_day_charge: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    // Admin's cut of each extra day, using the same 1 = percentage / 2 = fixed
+    // convention as the other commissions (fixed = rupees per extra day).
+    // 100 percent hands the whole extra-day charge to admin.
+    outstation_extra_day_commission_type: {
+      type: Number,
+      default: 1,
+    },
+    outstation_extra_day_commission: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+
     free_waiting_before: {
       type: Number,
       default: null,

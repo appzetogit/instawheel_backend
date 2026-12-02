@@ -19,6 +19,8 @@ import {
   enableRideBidding,
   listRideBidsForUser,
   listRideHistoryForIdentity,
+  resolveSetPriceForRide,
+  resolveZoneForPickup,
   serializeRideRealtime,
   saveParcelProof,
   submitRideFeedback,
@@ -30,9 +32,12 @@ import {
   getSocketServer,
   notifyRideAccepted,
   notifyRideBiddingUpdated,
+  notifyRideStayExtended,
   restartRideDispatchWithLatestFare,
   startDispatchFlow,
 } from '../../services/dispatchService.js';
+import { extendRideStay, quoteExtraDays, serializeExtraDays } from '../../services/outstationExtraDayService.js';
+import { sendPushNotificationToEntities } from '../../services/pushNotificationService.js';
 import { getTipSettings } from '../../services/appSettingsService.js';
 import { getBidRideSettings, getTransportRideSettings } from '../../services/transportSettingsService.js';
 import { matchDrivers } from '../../services/matchingService.js';
@@ -299,7 +304,7 @@ const razorpayRequest = async ({ method, path, body, keyId, keySecret }) => {
 };
 
 export const createRide = async (req, res) => {
-  const { pickup, drop, pickupAddress, dropAddress, fare, estimatedDistanceMeters, estimatedDurationMinutes, vehicleTypeId, vehicleTypeIds, vehicleIconType, vehicleIconUrl, paymentMethod, serviceType, intercity, promo_code, zone_id, service_location_id, transport_type, scheduledAt, bookingMode, userMaxBidFare, bidStepAmount, platformFee, surgeMultiplier, tollAmount } =
+  const { pickup, drop, pickupAddress, dropAddress, fare, estimatedDistanceMeters, estimatedDurationMinutes, vehicleTypeId, vehicleTypeIds, vehicleIconType, vehicleIconUrl, paymentMethod, serviceType, intercity, promo_code, zone_id, service_location_id, transport_type, scheduledAt, bookingMode, userMaxBidFare, bidStepAmount, platformFee, surgeMultiplier, tollAmount, extraDayAmount } =
     req.body;
 
   if (!pickup || !drop) {
@@ -338,6 +343,7 @@ export const createRide = async (req, res) => {
     platformFee,
     surgeMultiplier,
     tollAmount,
+    extraDayAmount,
   });
 
   await startDispatchFlow(ride);
@@ -362,10 +368,13 @@ export const getRideById = async (req, res) => {
   });
 
   const ride = await getRideDetails(req.params.rideId);
+  // Same extraDays shape as every other ride payload (adds fareDueAtEnd, drops internals).
+  const data = typeof ride.toJSON === 'function' ? ride.toJSON() : { ...ride };
+  data.extraDays = serializeExtraDays(ride);
 
   res.json({
     success: true,
-    data: ride,
+    data,
   });
 };
 
@@ -1464,5 +1473,58 @@ export const enableBidding = async (req, res) => {
   res.json({
     success: true,
     data: ride,
+  });
+};
+
+
+/// What extra days of an outstation round trip cost, before booking:
+/// GET /rides/outstation-extra-day-quote?pickup=lat,lng&vehicle_type_id=..&trip_type=round_trip&travel_date=..&return_date=..
+export const getOutstationExtraDayQuote = async (req, res) => {
+  const [lat, lng] = String(req.query.pickup || '').split(',').map((part) => Number(part.trim()));
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) throw new ApiError(400, 'pickup is required as "lat,lng"');
+  const vehicleTypeId = String(req.query.vehicle_type_id || '').trim();
+  if (!mongoose.Types.ObjectId.isValid(vehicleTypeId)) throw new ApiError(400, 'vehicle_type_id is invalid');
+
+  const { zoneId, serviceLocationId } = await resolveZoneForPickup([lng, lat]);
+  let rule = null;
+  for (const transportType of [String(req.query.transport_type || 'taxi'), 'intercity', 'taxi']) {
+    rule = await resolveSetPriceForRide({ zoneId, serviceLocationId, transportType, vehicleTypeId });
+    if (rule) break;
+  }
+
+  const quote = quoteExtraDays({
+    rule,
+    tripType: req.query.trip_type,
+    travelDate: req.query.travel_date,
+    returnDate: req.query.return_date,
+  });
+  res.json({ success: true, data: quote });
+};
+
+/// POST /rides/:rideId/extend-stay  { days, requestId? } - the rider keeps the vehicle longer.
+export const extendRideStayDays = async (req, res) => {
+  const before = await Ride.findOne({ _id: req.params.rideId, userId: req.auth.sub }).select('fare').lean();
+  const ride = await extendRideStay({
+    rideId: req.params.rideId,
+    userId: req.auth.sub,
+    days: req.body?.days,
+    requestId: req.body?.requestId,
+  });
+
+  const extraDays = serializeExtraDays(ride);
+  const added = Math.round((Number(ride.fare || 0) - Number(before?.fare || 0)) * 100) / 100;
+  notifyRideStayExtended(ride, { extraDays, returnDate: ride.intercity?.returnDate || '' });
+  if (ride.driverId && added > 0) {
+    sendPushNotificationToEntities({
+      driverIds: [String(ride.driverId)],
+      title: 'Rider extended the trip',
+      body: `Trip extended by ${Number(req.body?.days)} day(s). Extra ₹${added} added to the fare.`,
+      data: { type: 'ride_stay_extended', rideId: String(ride._id) },
+    }).catch((error) => console.error('[extend-stay] driver push failed', error?.message));
+  }
+
+  res.json({
+    success: true,
+    data: { rideId: String(ride._id), fare: ride.fare, returnDate: ride.intercity?.returnDate || '', extraDays },
   });
 };

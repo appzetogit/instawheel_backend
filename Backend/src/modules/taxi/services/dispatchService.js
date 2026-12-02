@@ -16,6 +16,7 @@ import {
 } from '../constants/index.js';
 import { Delivery } from '../user/models/Delivery.js';
 import { getRideRoom, resolveSetPriceForRide, serializeTollCharges } from './rideService.js';
+import { serializeExtraDays } from './outstationExtraDayService.js';
 import { SOCKET_EVENTS } from '../socket/events.js';
 import { resolveTransportDispatchConfig } from './transportSettingsService.js';
 import { sendPushNotificationToEntities } from './pushNotificationService.js';
@@ -823,6 +824,7 @@ const emitRideRequestToDrivers = async ({
       paymentMethod: ride.paymentMethod,
       parcel: ride.parcel || null,
       intercity: ride.intercity || null,
+      extraDays: serializeExtraDays(ride),
       radius: effectiveRadius,
       attempt: attemptIndex + 1,
       maxAttempts: dispatchConfig.maxAttempts,
@@ -1763,6 +1765,7 @@ export const notifyRideAccepted = async (ride) => {
     vehicleIconUrl: populatedRide.vehicleIconUrl || '',
     parcel: populatedRide.parcel || null,
     intercity: populatedRide.intercity || null,
+    extraDays: serializeExtraDays(populatedRide),
     commissionAmount: populatedRide.commissionAmount,
     driverEarnings: populatedRide.driverEarnings,
     pickupLocation: populatedRide.pickupLocation,
@@ -1857,6 +1860,15 @@ export const notifyRideBidUpdated = async ({ ride, bid }) => {
 
   emitToRoom(getUserRoom(safeRide.userId), 'rideBidUpdated', payload);
   emitToRoom(getRideRoom(safeRide._id), 'rideBidUpdated', payload);
+};
+
+/// The rider kept the vehicle for more days: tell the driver, the rider's other
+/// screens and anyone in the ride room, with the new fare and return date.
+export const notifyRideStayExtended = (ride, payload) => {
+  const event = { rideId: String(ride._id), fare: Number(ride.fare || 0), ...payload };
+  emitToRoom(getUserRoom(ride.userId), 'rideStayExtended', event);
+  emitToRoom(getRideRoom(ride._id), 'rideStayExtended', event);
+  if (ride.driverId) emitToRoom(getDriverRoom(ride.driverId), 'rideStayExtended', event);
 };
 
 export const notifyRideBiddingUpdated = async (ride) => {

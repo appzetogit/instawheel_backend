@@ -102,6 +102,9 @@ const buildSetPriceGroupingSignature = (item = {}) => JSON.stringify({
   outstation_price_per_distance: Number(item.outstation_price_per_distance ?? 0),
   outstation_round_trip_price_per_distance: Number(item.outstation_round_trip_price_per_distance ?? 0),
   outstation_time_price: Number(item.outstation_time_price ?? 0),
+  outstation_extra_day_charge: Number(item.outstation_extra_day_charge ?? 0),
+  outstation_extra_day_commission_type: Number(item.outstation_extra_day_commission_type ?? 1),
+  outstation_extra_day_commission: Number(item.outstation_extra_day_commission ?? 0),
 });
 
 const collapseAllZonesSetPrices = (items = []) => {
@@ -162,6 +165,8 @@ const NON_NEGATIVE_FORM_FIELDS = new Set([
   'outstation_price_per_distance',
   'outstation_round_trip_price_per_distance',
   'outstation_time_price',
+  'outstation_extra_day_charge',
+  'outstation_extra_day_commission',
   'price_per_seat',
   'shared_price_per_distance',
   'shared_cancel_fee',
@@ -234,6 +239,9 @@ const initialFormState = {
   outstation_price_per_distance: '',
   outstation_round_trip_price_per_distance: '',
   outstation_time_price: '',
+  outstation_extra_day_charge: '',
+  outstation_extra_day_commission_type: '1',
+  outstation_extra_day_commission: '',
   enable_ride_sharing: false,
   enable_shared_ride: 0,
   price_per_seat: '',
@@ -398,6 +406,7 @@ const SetPrices = ({ mode }) => {
           admin_commission_type_from_driver: String(pData.admin_commission_type_from_driver ?? 1),
           admin_commission_for_owner: pData.admin_commission_for_owner ?? 0,
           admin_commission_type_for_owner: String(pData.admin_commission_type_for_owner ?? 1),
+          outstation_extra_day_commission_type: String(pData.outstation_extra_day_commission_type ?? 1),
           order_number: pData.order_number ?? pData.eta_sequence ?? '',
           payment_type: normalizePaymentTypes(pData.payment_type).length ? normalizePaymentTypes(pData.payment_type) : ['cash'],
           user_cancellation_fee_type: pData.user_cancellation_fee_type || 'percentage',
@@ -438,7 +447,9 @@ const SetPrices = ({ mode }) => {
         { name: 'Outstation Base Distance', val: formData.outstation_base_distance },
         { name: 'Outstation One-way Price Per Km', val: formData.outstation_price_per_distance },
         { name: 'Outstation Round-trip Price Per Km', val: formData.outstation_round_trip_price_per_distance },
-        { name: 'Outstation Time Price', val: formData.outstation_time_price }
+        { name: 'Outstation Time Price', val: formData.outstation_time_price },
+        { name: 'Outstation Extra Day Charge', val: formData.outstation_extra_day_charge },
+        { name: 'Outstation Extra Day Admin Commission', val: formData.outstation_extra_day_commission }
       ] : [])
     ];
     for (const field of numericFields) {
@@ -981,6 +992,23 @@ const SetPrices = ({ mode }) => {
                            <div className="flex-1"><label className={labelClass}>One-way ₹/km</label><input type="number" className={inputClass + " py-1"} value={formData.outstation_price_per_distance} onChange={e => setFormData(p=>({...p, outstation_price_per_distance: e.target.value}))} /></div>
                            <div className="flex-1"><label className={labelClass}>Round-trip ₹/km</label><input type="number" className={inputClass + " py-1"} placeholder="Same as one-way" title="Charged per km on the distance both ways. Leave 0 to use the one-way rate." value={formData.outstation_round_trip_price_per_distance} onChange={e => setFormData(p=>({...p, outstation_round_trip_price_per_distance: e.target.value}))} /></div>
                            <div className="flex-1"><label className={labelClass}>Out. ₹/min</label><input type="number" className={inputClass + " py-1"} value={formData.outstation_time_price} onChange={e => setFormData(p=>({...p, outstation_time_price: e.target.value}))} /></div>
+                        </div>
+                     )}
+
+                     {formData.enable_outstation_ride && (
+                        <div className="col-span-1 sm:col-span-2 md:col-span-4 lg:col-span-6 flex gap-2 items-end">
+                           <div className="flex-1"><label className={labelClass}>Extra Day ₹ (per day)</label><input type="number" min="0" className={inputClass + " py-1"} placeholder="0 = not charged" title="Round trips: the distance fare covers day 1. Every further day the rider keeps the vehicle is charged this amount." value={formData.outstation_extra_day_charge} onChange={e => setFormData(p=>({...p, outstation_extra_day_charge: clampNonNegativeInput('outstation_extra_day_charge', e.target.value)}))} /></div>
+                           <div className="flex-1">
+                              <label className={labelClass}>Admin cut of extra day</label>
+                              <div className="flex gap-1">
+                                 <select className={inputClass + " w-20 py-1"} value={formData.outstation_extra_day_commission_type} onChange={e => setFormData(p=>({...p, outstation_extra_day_commission_type: e.target.value}))}>
+                                    <option value="1">%</option>
+                                    <option value="2">₹/day</option>
+                                 </select>
+                                 <input type="number" min="0" max={String(formData.outstation_extra_day_commission_type) === '1' ? 100 : undefined} className={inputClass + " py-1"} placeholder="100 % = admin keeps all" title="Admin's share of each extra day. 100 % gives admin the whole extra-day charge; the driver gets the rest." value={formData.outstation_extra_day_commission} onChange={e => setFormData(p=>({...p, outstation_extra_day_commission: clampNonNegativeInput('outstation_extra_day_commission', e.target.value)}))} />
+                              </div>
+                           </div>
+                           <div className="flex-1 text-[10px] text-gray-500 pb-1">Day 1 is in the distance fare. e.g. 3-day trip = 2 extra days.</div>
                         </div>
                      )}
                   </div>

@@ -607,6 +607,39 @@ const rideSchema = new mongoose.Schema(
         default: [],
       },
     },
+    // Extra days on an outstation round trip (services/outstationExtraDayService.js).
+    // The distance fare covers day one; each further day is charged at
+    // `chargePerDay`, all of it inside `fare`. The terms are copied from the
+    // tariff at booking so later admin edits never change a booked trip.
+    // Admin takes `adminShare` of `amount` as commission; the rest is the driver's.
+    extraDays: {
+      chargePerDay: { type: Number, default: 0, min: 0 },
+      adminCommissionType: { type: Number, default: 1 },
+      adminCommission: { type: Number, default: 0, min: 0 },
+      tripDays: { type: Number, default: 1, min: 1 },
+      bookedExtraDays: { type: Number, default: 0, min: 0 },
+      extendedDays: { type: Number, default: 0, min: 0 },
+      days: { type: Number, default: 0, min: 0 },
+      amount: { type: Number, default: 0, min: 0 },
+      adminShare: { type: Number, default: 0, min: 0 },
+      driverShare: { type: Number, default: 0, min: 0 },
+      extensions: {
+        type: [
+          new mongoose.Schema(
+            {
+              requestId: { type: String, default: '' },
+              days: { type: Number, default: 0 },
+              amount: { type: Number, default: 0 },
+              returnDate: { type: String, default: '' },
+              at: { type: Date, default: Date.now },
+            },
+            { _id: false },
+          ),
+        ],
+        default: [],
+      },
+    },
+
     surge: {
       multiplier: {
         type: Number,

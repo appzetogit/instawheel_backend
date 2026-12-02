@@ -14,6 +14,8 @@ import {
   cancelRide,
   createRazorpayRideTipOrder,
   createRide,
+  extendRideStayDays,
+  getOutstationExtraDayQuote,
   getRideBids,
   getRideAppTipSettings,
   getRideBiddingSettings,
@@ -37,11 +39,13 @@ rideRouter.post('/', authenticate(['user']), rideCreationRateLimit, asyncHandler
 rideRouter.get('/', authenticate(['user', 'driver']), asyncHandler(listMyRides));
 rideRouter.get('/app-settings/tip', asyncHandler(getRideAppTipSettings));
 rideRouter.get('/app-settings/bidding', asyncHandler(getRideBiddingSettings));
+rideRouter.get('/outstation-extra-day-quote', authenticate(['user']), asyncHandler(getOutstationExtraDayQuote));
 rideRouter.get('/available-drivers', availableDriversRateLimit, asyncHandler(listAvailableDrivers));
 rideRouter.get('/active/me', authenticate(['user', 'driver']), asyncHandler(getMyActiveRide));
 rideRouter.patch('/:rideId/cancel', authenticate(['user']), asyncHandler(cancelRide));
 rideRouter.get('/:rideId/bids', authenticate(['user']), asyncHandler(getRideBids));
 rideRouter.patch('/:rideId/bids/ceiling', authenticate(['user']), asyncHandler(updateRideBidCeiling));
+rideRouter.post('/:rideId/extend-stay', authenticate(['user']), asyncHandler(extendRideStayDays));
 rideRouter.post('/:rideId/enable-bidding', authenticate(['user']), asyncHandler(enableBidding));
 rideRouter.post('/:rideId/bids/:bidId/accept', authenticate(['user']), asyncHandler(acceptRideBid));
 rideRouter.get('/:rideId', authenticate(['user', 'driver']), asyncHandler(getRideById));

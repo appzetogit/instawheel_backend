@@ -158,11 +158,12 @@ export const buildInvoiceModel = async ({ rideId }) => {
   // Outstation tolls are inside the fare; the invoice lists them on their own.
   const tolls = Math.min(Math.max(0, num(ride.tollCharges?.total)), fare);
   const waiting = Math.max(0, num(ride.waitingCharge));
+  const extraDays = Math.min(Math.max(0, num(ride.extraDays?.amount)), fare);
   const airportFee = Math.max(0, num(ride.trip_category?.airport_fee));
   const platformFee = Math.max(0, num(ride.pricingSnapshot?.rider_platform_fee));
   const discount = Math.max(0, num(ride.promo?.discount_amount));
   // Whatever is left of the total once the listed extras are taken out is the trip fare itself.
-  const tripFare = Math.max(0, Math.round((fare - tolls - waiting - airportFee - platformFee + discount) * 100) / 100);
+  const tripFare = Math.max(0, Math.round((fare - tolls - extraDays - waiting - airportFee - platformFee + discount) * 100) / 100);
   const meters = ride.route?.distanceMeters ?? ride.estimatedDistanceMeters ?? null;
   const category = String(ride.trip_category?.category || '').toLowerCase();
   const service = ride.serviceType === 'parcel' ? 'Parcel delivery' : ride.serviceType === 'intercity' ? 'Intercity'
@@ -198,6 +199,9 @@ export const buildInvoiceModel = async ({ rideId }) => {
       symbol: currencySymbol,
       tripFare,
       waiting: waiting > 0 ? { label: `Waiting charge${num(ride.waitingMinutes) ? ` (${num(ride.waitingMinutes)} min)` : ''}`, amount: waiting } : null,
+      extraDays: extraDays > 0
+        ? { label: `Extra days (${num(ride.extraDays?.days)} x ${currencySymbol}${num(ride.extraDays?.chargePerDay)})`, amount: extraDays }
+        : null,
       airportFee: airportFee > 0 ? { label: `Airport fee${ride.trip_category?.airport_name ? ` - ${ride.trip_category.airport_name}` : ''}`, amount: airportFee } : null,
       platformFee: platformFee > 0 ? { label: 'Platform fee', amount: platformFee } : null,
       discount: discount > 0 ? { label: `Promo discount${ride.promo?.code ? ` (${ride.promo.code})` : ''}`, amount: discount } : null,
@@ -357,6 +361,7 @@ export const renderInvoicePdf = (model) =>
     };
 
     row('Trip Fare', model.fare.tripFare);
+    if (model.fare.extraDays) row(model.fare.extraDays.label, model.fare.extraDays.amount);
     if (model.fare.waiting) row(model.fare.waiting.label, model.fare.waiting.amount);
     if (model.fare.airportFee) row(model.fare.airportFee.label, model.fare.airportFee.amount);
     for (const toll of model.fare.tolls || []) row(toll.label, toll.amount);

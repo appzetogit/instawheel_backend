@@ -504,13 +504,17 @@ const formatDurationLabel = (start, end = Date.now()) => {
     return `${minutes} min`;
 };
 
-const computeCommissionSummary = ({ fare = 0, pricingSnapshot = null, explicitCommissionAmount, explicitDriverEarnings }) => {
+const computeCommissionSummary = ({ fare = 0, pricingSnapshot = null, extraDays = null, explicitCommissionAmount, explicitDriverEarnings }) => {
     const normalizedFare = Math.max(0, Number(fare || 0));
     const commissionType = Number(pricingSnapshot?.admin_commission_type_from_driver ?? 1);
     const commissionValue = Math.max(0, Number(pricingSnapshot?.admin_commission_from_driver ?? 0));
-    const fallbackCommissionAmount = commissionType === 1
-        ? Math.round(((normalizedFare * commissionValue) / 100) * 100) / 100
-        : Math.min(normalizedFare, commissionValue);
+    // Outstation extra days have their own admin cut; the normal commission applies to the rest.
+    const extraDayAmount = Math.min(normalizedFare, Math.max(0, Number(extraDays?.amount || 0)));
+    const extraDayAdminShare = Math.min(extraDayAmount, Math.max(0, Number(extraDays?.adminShare || 0)));
+    const commissionBase = normalizedFare - extraDayAmount;
+    const fallbackCommissionAmount = (commissionType === 1
+        ? Math.round(((commissionBase * commissionValue) / 100) * 100) / 100
+        : Math.min(commissionBase, commissionValue)) + extraDayAdminShare;
     const normalizedExplicitCommission = Number(explicitCommissionAmount);
     const normalizedExplicitDriverEarnings = Number(explicitDriverEarnings);
     const hasSettledExplicitCommission = Number.isFinite(normalizedExplicitCommission) && (
@@ -1158,14 +1162,43 @@ const ActiveTrip = () => {
             }
         };
 
+        // The rider kept the vehicle for more days: show the new fare and return date.
+        const handleStayExtended = (payload = {}) => {
+            if (String(payload.rideId || '') !== String(currentRideId)) {
+                return;
+            }
+
+            setHydratedTripState((previous) => {
+                if (!previous?.request) {
+                    return previous;
+                }
+                const raw = previous.request.raw || {};
+                return {
+                    ...previous,
+                    request: {
+                        ...previous.request,
+                        fare: `Rs ${payload.fare}`,
+                        raw: {
+                            ...raw,
+                            fare: payload.fare,
+                            extraDays: payload.extraDays || raw.extraDays,
+                            intercity: { ...(raw.intercity || {}), returnDate: payload.returnDate || raw.intercity?.returnDate },
+                        },
+                    },
+                };
+            });
+        };
+
         socketService.on('rideRequestClosed', handleTripClosed);
         socketService.on('rideCancelled', handleTripClosed);
+        socketService.on('rideStayExtended', handleStayExtended);
         socketService.on('ride:status:updated', handleRideStatusUpdated);
         socketService.on('ride:state', handleRideState);
 
         return () => {
             socketService.off('rideRequestClosed', handleTripClosed);
             socketService.off('rideCancelled', handleTripClosed);
+            socketService.off('rideStayExtended', handleStayExtended);
             socketService.off('ride:status:updated', handleRideStatusUpdated);
             socketService.off('ride:state', handleRideState);
             if (socket) {
@@ -1449,6 +1482,7 @@ const ActiveTrip = () => {
     const commissionSummary = computeCommissionSummary({
         fare: fareAmount,
         pricingSnapshot: waitingPricing,
+        extraDays: liveRaw?.extraDays,
         explicitCommissionAmount: liveRaw?.commissionAmount ?? effectiveState?.commissionAmount,
         explicitDriverEarnings: liveRaw?.driverEarnings ?? effectiveState?.driverEarnings,
     });
@@ -2757,6 +2791,9 @@ const ActiveTrip = () => {
                                     <div className="rounded-2xl bg-white px-4 py-3 text-center shadow-[0_8px_20px_rgba(15,23,42,0.04)]">
                                         <p className="text-[9px] font-black uppercase tracking-[0.2em] text-slate-400">Trip Fare</p>
                                         <p className="mt-2 text-[14px] font-black text-slate-900">{formatCurrencyAmount(fareAmount)}</p>
+                                        {Number(liveRaw?.extraDays?.days) > 0 ? (
+                                            <p className="mt-1 text-[9px] font-bold text-amber-700">incl. {liveRaw.extraDays.days} extra day(s)</p>
+                                        ) : null}
                                     </div>
                                     <div className="rounded-2xl bg-white px-4 py-3 text-center shadow-[0_8px_20px_rgba(15,23,42,0.04)]">
                                         <p className="text-[9px] font-black uppercase tracking-[0.2em] text-slate-400">Admin Cut</p>
