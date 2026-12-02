@@ -88,6 +88,7 @@ import { DEFAULT_PROFILE, getSurgeProfiles, listActiveSurges, resetVehicleSurgeS
 import { getBidRideSettings } from '../../services/transportSettingsService.js';
 import { resolveCatalogDispatchType } from '../../services/biddingPolicyService.js';
 import { PriceHike } from '../models/PriceHike.js';
+import { invalidateCachedValue } from '../../../../utils/cache.js';
 import {
   ADMIN_PERMISSIONS,
   SUPERADMIN_PERMISSION,
@@ -12775,6 +12776,8 @@ export const updateGeneralSettings = async (category, payload) => {
   bizSettings[bizKey] = { ...(bizSettings[bizKey] || {}), ...newValues };
   bizSettings.markModified(bizKey);
   await bizSettings.save();
+  // Services read these groups through a short cache; drop it so the change applies at once.
+  await invalidateCachedValue(`cache:settings:${bizKey}`);
   return { settings: bizSettings[bizKey] };
 };
 
