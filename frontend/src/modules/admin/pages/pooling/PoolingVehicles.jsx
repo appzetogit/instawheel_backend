@@ -51,6 +51,16 @@ const PoolingVehicles = () => {
     }
   };
 
+  const handleApprove = async (id) => {
+    try {
+      await adminService.approvePoolingVehicle(id);
+      toast.success('Pooling vehicle approved');
+      loadVehicles();
+    } catch (error) {
+      toast.error('Failed to approve vehicle');
+    }
+  };
+
   const filteredVehicles = useMemo(
     () =>
       vehicles.filter((vehicle) => {
@@ -269,6 +279,15 @@ const PoolingVehicles = () => {
                       </td>
                       <td className="px-3 py-2">
                         <div className="flex items-center justify-end gap-1.5">
+                          {(!vehicle.approve || vehicle.status === 'pending') && (
+                            <button
+                              onClick={() => handleApprove(vehicle._id)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-emerald-600"
+                            >
+                              <CheckCircle2 size={12} />
+                              Approve
+                            </button>
+                          )}
                           <button
                             onClick={() => navigate(`/admin/pooling/vehicles/view/${vehicle._id}`)}
                             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-bold text-slate-600 transition hover:bg-slate-100"

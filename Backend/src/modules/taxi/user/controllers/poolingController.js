@@ -20,7 +20,9 @@ import {
 import {
   cancelPoolingOffer,
   createPoolingOffer,
+  getUserPoolingVehicle,
   listMyPoolingOffers,
+  registerUserPoolingVehicle,
 } from '../../services/poolingOfferService.js';
 import {
   boardPassenger,
@@ -626,6 +628,20 @@ export const cancelMyPoolingBooking = asyncHandler(async (req, res) => {
 });
 
 // ---- User-offered pooling rides ---------------------------------------------
+export const getMyPoolingVehicle = asyncHandler(async (req, res) => {
+  const userId = getCurrentUserId(req);
+  if (!userId) throw new ApiError(401, 'User authentication is required');
+  const vehicle = await getUserPoolingVehicle(userId);
+  return ok(res, vehicle, vehicle ? 'Pooling vehicle fetched' : 'No pooling vehicle registered');
+});
+
+export const registerMyPoolingVehicle = asyncHandler(async (req, res) => {
+  const userId = getCurrentUserId(req);
+  if (!userId) throw new ApiError(401, 'User authentication is required');
+  const vehicle = await registerUserPoolingVehicle({ userId, body: req.body || {} });
+  return created(res, vehicle, 'Vehicle submitted for admin approval');
+});
+
 export const offerPoolingRide = asyncHandler(async (req, res) => {
   const userId = getCurrentUserId(req);
   if (!userId) throw new ApiError(401, 'User authentication is required');

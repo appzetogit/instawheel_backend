@@ -2949,7 +2949,8 @@ export const getCurrentDriver = async (req, res) => {
   }
 
   const driver = await Driver.findById(req.auth.sub)
-    .populate("zoneId", "name service_location_id");
+    .populate("zoneId", "name service_location_id")
+    .populate("vehicleTypeId", "name capacity icon_types category");
 
   if (!driver) {
     throw new ApiError(404, "Driver not found");
@@ -2961,8 +2962,18 @@ export const getCurrentDriver = async (req, res) => {
   }
 
   await clearDriverActiveRideIfStale(driver);
-  const vehicleIconUrl = await resolveVehicleMapIcon(driver.vehicleTypeId);
+  const vehicleIconUrl = await resolveVehicleMapIcon(driver.vehicleTypeId?._id || driver.vehicleTypeId);
   const todaySummary = await syncDriverTodaySummaryDocument(driver);
+  const resolvedCapacity = (() => {
+    const dbCap = Number(driver.vehicleTypeId?.capacity || 0);
+    if (dbCap > 0) return dbCap;
+    const t = String(driver.vehicleTypeId?.icon_types || driver.vehicleTypeId?.category || driver.vehicleType || "sedan").toLowerCase();
+    if (t.includes("bike") || t.includes("scooter")) return 1;
+    if (t === "auto") return 3;
+    if (t.includes("suv")) return 6;
+    if (t.includes("van") || t.includes("mini")) return 7;
+    return 4;
+  })();
 
   res.json({
     success: true,
@@ -2976,7 +2987,8 @@ export const getCurrentDriver = async (req, res) => {
       profileImage: driver.profileImage || "",
       gender: driver.gender,
       vehicleType: driver.vehicleType,
-      vehicleTypeId: driver.vehicleTypeId,
+      vehicleTypeId: driver.vehicleTypeId?._id || driver.vehicleTypeId,
+      vehicleCapacity: resolvedCapacity,
       // Every vehicle type the driver enrolled; vehicleTypeId is the first.
       vehicleTypeIds: driver.vehicleTypeIds || [],
       serviceCategories: driver.serviceCategories || [],

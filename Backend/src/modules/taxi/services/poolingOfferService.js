@@ -10,6 +10,42 @@ import { ApiError } from '../../../utils/ApiError.js';
 
 const clean = (v) => String(v || '').trim();
 
+export const CAPACITY_BY_VEHICLE_TYPE = {
+  bike: 1,
+  hatchback: 4,
+  sedan: 4,
+  luxury: 4,
+  suv: 6,
+  van: 7,
+};
+
+const VALID_POOLING_VEHICLE_TYPES = ['bike', 'sedan', 'hatchback', 'suv', 'van', 'luxury'];
+
+export const normalizePoolingVehicleType = (rawType) => {
+  const t = clean(rawType).toLowerCase();
+  if (VALID_POOLING_VEHICLE_TYPES.includes(t)) return t;
+  if (t.includes('bike') || t.includes('scooter') || t.includes('2wheeler')) return 'bike';
+  if (t.includes('suv')) return 'suv';
+  if (t.includes('van') || t.includes('ehcb') || t.includes('mini')) return 'van';
+  if (t.includes('lux')) return 'luxury';
+  if (t.includes('hatch')) return 'hatchback';
+  return 'sedan';
+};
+
+export const deriveCapacityFromType = (vehicleType) => {
+  const safeType = normalizePoolingVehicleType(vehicleType);
+  return CAPACITY_BY_VEHICLE_TYPE[safeType] || 4;
+};
+
+export const deriveDriverVehicleCapacity = (driver = {}) => {
+  const typeDoc = driver?.vehicleTypeId && typeof driver.vehicleTypeId === 'object' ? driver.vehicleTypeId : null;
+  const dbCap = Number(typeDoc?.capacity || 0);
+  if (dbCap > 0) return Math.max(1, Math.min(12, dbCap));
+  const rawType = clean(typeDoc?.icon_types || typeDoc?.category || driver?.vehicleType || 'sedan').toLowerCase();
+  if (rawType === 'auto') return 3;
+  return deriveCapacityFromType(rawType);
+};
+
 const normalizePhoneVariants = (phone) => {
   const raw = clean(phone);
   if (!raw) return [];
@@ -89,71 +125,132 @@ export const resolveDriverPoolingVehicleIds = async (auth) => {
   return vehicles.map((v) => String(v._id));
 };
 
-const findOrCreatePoolingVehicle = async ({
-  ownerField,
-  ownerId,
-  driverName,
-  driverPhone,
-  vehicleName,
-  vehicleModel,
-  vehicleNumber,
-  vehicleType,
-  capacity,
-  color,
-}) => {
-  const safeCap = Math.max(1, Math.min(12, Number(capacity) || 4));
-  const cleanNum = clean(vehicleNumber).toUpperCase();
-  const validTypes = ['bike', 'sedan', 'hatchback', 'suv', 'van', 'luxury'];
-  const safeType = validTypes.includes(clean(vehicleType).toLowerCase())
-    ? clean(vehicleType).toLowerCase()
-    : 'sedan';
-  const blueprint = generateSeatBlueprint(safeCap, safeType);
+export const getUserPoolingVehicle = async (userId) => {
+  const vehicle = await PoolingVehicle.findOne({ offeredByUserId: userId }).lean();
+  if (!vehicle) return null;
+  return {
+    _id: String(vehicle._id),
+    name: vehicle.name || '',
+    vehicleModel: vehicle.vehicleModel || '',
+    vehicleNumber: vehicle.vehicleNumber || '',
+    vehicleType: vehicle.vehicleType || 'sedan',
+    color: vehicle.color || '',
+    capacity: Number(vehicle.capacity || 4),
+    approve: Boolean(vehicle.approve),
+    status: vehicle.status || 'pending',
+    poolingEnabled: Boolean(vehicle.poolingEnabled),
+    blueprint: vehicle.blueprint || generateSeatBlueprint(vehicle.capacity || 4, vehicle.vehicleType || 'sedan'),
+  };
+};
 
-  let existing = null;
-  if (cleanNum) {
-    existing = await PoolingVehicle.findOne({ vehicleNumber: cleanNum });
-  }
-  if (!existing) {
-    existing = await PoolingVehicle.findOne({ [ownerField]: ownerId });
+export const registerUserPoolingVehicle = async ({ userId, body = {} }) => {
+  const user = await User.findById(userId).select('name phone').lean();
+  if (!user) throw new ApiError(404, 'User not found');
+
+  const vehicleModel = clean(body.vehicleModel || body.model);
+  const vehicleNumber = clean(body.vehicleNumber || body.number).toUpperCase();
+  const rawType = clean(body.vehicleType || body.type || 'sedan').toLowerCase();
+  const color = clean(body.color || body.vehicleColor);
+  const name = clean(body.name || body.vehicleName) || vehicleModel;
+
+  if (!vehicleModel) throw new ApiError(400, 'Vehicle model is required');
+  if (!vehicleNumber) throw new ApiError(400, 'Vehicle number is required');
+  if (!VALID_POOLING_VEHICLE_TYPES.includes(rawType)) {
+    throw new ApiError(400, `vehicleType must be one of: ${VALID_POOLING_VEHICLE_TYPES.join(', ')}`);
   }
 
+  const capacity = deriveCapacityFromType(rawType);
+  const blueprint = generateSeatBlueprint(capacity, rawType);
+
+  const numberConflict = await PoolingVehicle.findOne({
+    vehicleNumber,
+    offeredByUserId: { $ne: userId },
+  }).lean();
+  if (numberConflict) {
+    throw new ApiError(409, `Vehicle number ${vehicleNumber} is already registered`);
+  }
+
+  let vehicle = await PoolingVehicle.findOne({ offeredByUserId: userId });
+  if (vehicle) {
+    vehicle.name = name;
+    vehicle.vehicleModel = vehicleModel;
+    vehicle.vehicleNumber = vehicleNumber;
+    vehicle.vehicleType = rawType;
+    vehicle.color = color;
+    vehicle.capacity = capacity;
+    vehicle.blueprint = blueprint;
+    vehicle.driverName = clean(user.name) || vehicle.driverName;
+    vehicle.driverPhone = clean(user.phone) || vehicle.driverPhone;
+    vehicle.approve = false;
+    vehicle.status = 'pending';
+    vehicle.poolingEnabled = false;
+    await vehicle.save();
+  } else {
+    vehicle = await PoolingVehicle.create({
+      offeredByUserId: userId,
+      name,
+      vehicleModel,
+      vehicleNumber,
+      driverName: clean(user.name),
+      driverPhone: clean(user.phone),
+      color,
+      capacity,
+      vehicleType: rawType,
+      blueprint,
+      approve: false,
+      status: 'pending',
+      poolingEnabled: false,
+    });
+  }
+
+  return getUserPoolingVehicle(userId);
+};
+
+const resolveOrSyncDriverPoolingVehicle = async (driver) => {
+  const lockedCapacity = deriveDriverVehicleCapacity(driver);
+  const typeDoc = driver?.vehicleTypeId && typeof driver.vehicleTypeId === 'object' ? driver.vehicleTypeId : null;
+  const safeType = normalizePoolingVehicleType(typeDoc?.icon_types || typeDoc?.category || driver?.vehicleType || 'sedan');
+  const cleanNum = clean(driver.vehicleNumber).toUpperCase();
+
+  const orClauses = [{ driverId: driver._id }];
+  const phoneVariants = normalizePhoneVariants(driver.phone);
+  if (phoneVariants.length) orClauses.push({ driverPhone: { $in: phoneVariants } });
+  if (cleanNum) orClauses.push({ vehicleNumber: cleanNum });
+
+  let existing = await PoolingVehicle.findOne({ $or: orClauses });
   if (existing) {
-    // Allow reuse if owned by this actor or unlinked
-    const existingOwner = existing[ownerField] ? String(existing[ownerField]) : '';
-    if (existingOwner && existingOwner !== String(ownerId)) {
-      throw new ApiError(409, `Vehicle number ${cleanNum} is already registered to another user`);
+    if (!existing.approve || existing.status !== 'active') {
+      throw new ApiError(403, 'Your pooling vehicle is pending admin approval');
     }
-    existing[ownerField] = ownerId;
-    existing.driverName = clean(driverName) || existing.driverName;
-    existing.driverPhone = clean(driverPhone) || existing.driverPhone;
-    if (clean(vehicleName)) existing.name = clean(vehicleName);
-    if (clean(vehicleModel)) existing.vehicleModel = clean(vehicleModel);
-    existing.capacity = safeCap;
-    existing.vehicleType = safeType;
-    existing.blueprint = blueprint;
-    existing.status = 'active';
-    existing.approve = true;
-    existing.poolingEnabled = true;
+    const effectiveCap = Math.max(1, Number(existing.capacity || lockedCapacity));
+    if (!existing.driverId) {
+      existing.driverId = driver._id;
+    }
+    if (!Array.isArray(existing.blueprint?.layout) || existing.blueprint.layout.length === 0) {
+      existing.blueprint = generateSeatBlueprint(effectiveCap, existing.vehicleType || safeType);
+    }
     await existing.save();
-    return existing;
+    return { vehicle: existing, capacity: effectiveCap };
   }
 
-  const generatedNumber = cleanNum || `POOL-${String(ownerId).slice(-6).toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
-  return PoolingVehicle.create({
-    [ownerField]: ownerId,
-    name: clean(vehicleName) || clean(vehicleModel) || 'Shared Car',
-    vehicleModel: clean(vehicleModel) || clean(vehicleName) || 'Car',
+  const blueprint = generateSeatBlueprint(lockedCapacity, safeType);
+  const generatedNumber = cleanNum || `DRV-${String(driver._id).slice(-6).toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+  const createdVehicle = await PoolingVehicle.create({
+    driverId: driver._id,
+    name: clean(driver.vehicleModel || driver.vehicleMake) || 'Driver Car',
+    vehicleModel: clean(driver.vehicleModel || driver.vehicleMake) || 'Car',
     vehicleNumber: generatedNumber,
-    driverName: clean(driverName),
-    driverPhone: clean(driverPhone),
-    color: clean(color),
-    capacity: safeCap,
+    driverName: clean(driver.name) || 'Driver',
+    driverPhone: clean(driver.phone),
+    color: clean(driver.vehicleColor),
+    capacity: lockedCapacity,
     vehicleType: safeType,
     blueprint,
     status: 'active',
     approve: true,
     poolingEnabled: true,
   });
+  return { vehicle: createdVehicle, capacity: lockedCapacity };
 };
 
 export const createPoolingOffer = async ({ actorRole, actorId, body = {} }) => {
@@ -162,37 +259,36 @@ export const createPoolingOffer = async ({ actorRole, actorId, body = {} }) => {
   const departureTime = clean(body.departureTime || body.time || '09:00');
   const arrivalTime = clean(body.arrivalTime || '');
   const travelDate = normalizeTravelDate(body.travelDate || body.date || new Date().toISOString().slice(0, 10));
-  const capacity = Math.max(1, Math.min(12, Number(body.seats || body.availableSeats || body.capacity || 3)));
 
   if (!originLabel || !destinationLabel) {
     throw new ApiError(400, 'Origin (from) and destination (to) locations are required');
   }
 
-  let actorDoc = null;
-  let ownerField = 'offeredByUserId';
-  if (actorRole === 'driver') {
-    actorDoc = await Driver.findById(actorId).lean();
-    ownerField = 'driverId';
-  } else {
-    actorDoc = await User.findById(actorId).lean();
-    ownerField = 'offeredByUserId';
-  }
-  if (!actorDoc) {
-    throw new ApiError(404, actorRole === 'driver' ? 'Driver not found' : 'User not found');
-  }
+  let vehicle = null;
+  let capacity = 4;
 
-  const vehicle = await findOrCreatePoolingVehicle({
-    ownerField,
-    ownerId: actorDoc._id,
-    driverName: actorDoc.name || body.driverName || 'Host',
-    driverPhone: actorDoc.phone || body.driverPhone || '',
-    vehicleName: body.vehicleName || actorDoc.vehicleName || actorDoc.vehicleModel || 'Shared Car',
-    vehicleModel: body.vehicleModel || actorDoc.vehicleModel || 'Sedan',
-    vehicleNumber: body.vehicleNumber || actorDoc.vehicleNumber || '',
-    vehicleType: body.vehicleType || actorDoc.vehicleType || 'sedan',
-    capacity,
-    color: body.vehicleColor || actorDoc.vehicleColor || '',
-  });
+  if (actorRole === 'driver') {
+    const driver = await Driver.findById(actorId)
+      .populate('vehicleTypeId', 'name capacity icon_types category')
+      .lean();
+    if (!driver) throw new ApiError(404, 'Driver not found');
+    if (driver.approve !== true) {
+      throw new ApiError(403, 'Driver account not approved');
+    }
+    const resolved = await resolveOrSyncDriverPoolingVehicle(driver);
+    vehicle = resolved.vehicle;
+    capacity = resolved.capacity;
+  } else {
+    const userVehicle = await PoolingVehicle.findOne({ offeredByUserId: actorId });
+    if (!userVehicle) {
+      throw new ApiError(403, 'Please register your vehicle first before offering a ride');
+    }
+    if (!userVehicle.approve || userVehicle.status !== 'active') {
+      throw new ApiError(403, 'Your vehicle is pending admin approval');
+    }
+    vehicle = userVehicle;
+    capacity = Math.max(1, Number(userVehicle.capacity || 1));
+  }
 
   const pickupPoints = Array.isArray(body.pickupPoints) && body.pickupPoints.length
     ? body.pickupPoints.map((p, idx) => ({
@@ -252,8 +348,8 @@ export const createPoolingOffer = async ({ actorRole, actorId, body = {} }) => {
     destinationLabel,
     description: clean(body.description || body.notes),
     offeredByRole: actorRole,
-    offeredByUserId: actorRole === 'user' ? actorDoc._id : null,
-    offeredByDriverId: actorRole === 'driver' ? actorDoc._id : null,
+    offeredByUserId: actorRole === 'user' ? actorId : null,
+    offeredByDriverId: actorRole === 'driver' ? actorId : null,
     travelDate,
     assignedVehicleTypeIds: [vehicle._id],
     pickupPoints,

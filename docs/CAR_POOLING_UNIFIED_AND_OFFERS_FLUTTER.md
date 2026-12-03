@@ -73,9 +73,21 @@
 
 ## 2. User App — Offer a Car Pooling Ride (Host Flow)
 
+### 2.0 Register Vehicle First (One-Time + Admin Approval Required)
+A regular user **cannot** publish an offer until they register a vehicle once and Admin approves it.
+
+1. **Check My Registered Vehicle:** `GET /users/pooling/vehicle`
+   - Returns `data: null` (HTTP `200`) if not registered yet, or `{ _id, name, vehicleModel, vehicleNumber, vehicleType, color, capacity, approve, status, blueprint }`.
+2. **Submit Vehicle for Approval:** `POST /users/pooling/vehicle`
+   - **Body:** `{ "vehicleType": "sedan", "vehicleModel": "Swift Dzire", "vehicleNumber": "MP09AB1234", "color": "White" }`
+   - `vehicleType`: `"bike"` (`1` seat), `"hatchback"`/`"sedan"`/`"luxury"` (`4` seats), `"suv"` (`6` seats), `"van"` (`7` seats).
+   - **Capacity is computed strictly server-side** and starts with `approve: false, status: "pending"`.
+   - Admin approves via `PATCH /admin/pooling-vehicles/:id/approve` (sets `approve: true, status: "active", poolingEnabled: true`).
+
 ### 2.1 Offer / Publish a Pooling Ride
 `POST /users/pooling/offers`
 - **Role:** `user`
+- **Locked Vehicle & Capacity:** Backend reads the user's approved `PoolingVehicle` and **locks `vehicleId`, `capacity`, and `blueprint`**. Any `seats`, `capacity`, or vehicle fields in the request body are ignored. Returns `403` if no vehicle is registered or approval is pending.
 - **Request Body:**
 ```json
 {
@@ -84,12 +96,6 @@
   "travelDate": "2026-12-05",
   "departureTime": "09:00",
   "arrivalTime": "12:30",
-  "seats": 3,
-  "vehicleName": "Swift Dzire",
-  "vehicleModel": "Swift Dzire VXI",
-  "vehicleNumber": "MP09AB1234",
-  "vehicleType": "sedan",
-  "vehicleColor": "White",
   "description": "Morning highway ride, AC car",
   "allowLuggage": true,
   "womenOnly": false
@@ -100,9 +106,6 @@
   - `to` (or `destinationLabel` / `destination` / `dropAddress`) — **required**
   - `travelDate` (or `date`, `YYYY-MM-DD`) — defaults to today if omitted
   - `departureTime` (`HH:mm`, default `"09:00"`), `arrivalTime` (optional)
-  - `seats` (or `availableSeats` / `capacity`, `1..12`, default `3`) — backend automatically generates a matching `blueprint` seat layout
-  - `vehicleType`: `"bike" | "sedan" | "hatchback" | "suv" | "van" | "luxury"` (default `"sedan"`)
-  - `vehicleNumber`: optional (if omitted, a unique pooling code is auto-generated; if provided and already owned by the same user, it is reused)
   - Optional `originLat`, `originLng`, `destinationLat`, `destinationLng`, `pickupPoints[]`, `dropPoints[]`
 - **Response (`201`):** Created `PoolingRoute` object with `assignedVehicleTypeIds` populated.
 
