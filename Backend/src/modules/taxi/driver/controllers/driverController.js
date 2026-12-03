@@ -3022,11 +3022,38 @@ export const getCurrentDriver = async (req, res) => {
 };
 
 export const getPoolingDriverBookings = async (req, res) => {
-  if (String(req.auth?.role || "").toLowerCase() !== "pooling_driver") {
-    throw new ApiError(403, "Pooling driver access is required");
+  const role = String(req.auth?.role || "").toLowerCase();
+  if (!["driver", "pooling_driver"].includes(role)) {
+    throw new ApiError(403, "Driver or pooling driver access is required");
   }
 
-  const bookings = await PoolingBooking.find({ vehicle: req.auth.sub })
+  let vehicleIds = [];
+  if (role === "pooling_driver") {
+    vehicleIds = [req.auth.sub];
+  } else {
+    const driver = await Driver.findById(req.auth.sub).select("phone vehicleNumber").lean();
+    if (driver) {
+      const orClauses = [{ driverId: driver._id }];
+      const digits = String(driver.phone || "").replace(/\D/g, "");
+      if (digits.length >= 10) {
+        const last10 = digits.slice(-10);
+        orClauses.push({ driverPhone: { $in: [driver.phone, digits, last10, `+91${last10}`, `91${last10}`] } });
+      } else if (driver.phone) {
+        orClauses.push({ driverPhone: driver.phone });
+      }
+      if (driver.vehicleNumber) {
+        orClauses.push({ vehicleNumber: driver.vehicleNumber });
+      }
+      const vehicles = await PoolingVehicle.find({ $or: orClauses }).select("_id").lean();
+      vehicleIds = vehicles.map((v) => v._id);
+    }
+  }
+
+  if (!vehicleIds.length) {
+    return res.json({ success: true, data: [] });
+  }
+
+  const bookings = await PoolingBooking.find({ vehicle: { $in: vehicleIds } })
     .populate("user", "name phone email")
     .populate("route", "routeName originLabel destinationLabel")
     .sort({ travelDate: -1, createdAt: -1 })

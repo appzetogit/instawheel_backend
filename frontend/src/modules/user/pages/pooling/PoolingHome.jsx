@@ -11,7 +11,10 @@ import {
   Users,
   ArrowLeft,
   Search,
-  History
+  History,
+  Plus,
+  X,
+  Car
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { userService } from '../../services/userService';
@@ -78,6 +81,18 @@ const PoolingHome = () => {
   const [allSuggestions, setAllSuggestions] = useState({ origins: [], destinations: [] });
   const [showFromSuggestions, setShowFromSuggestions] = useState(false);
   const [showToSuggestions, setShowToSuggestions] = useState(false);
+  const [myOffers, setMyOffers] = useState([]);
+  const [showOfferModal, setShowOfferModal] = useState(false);
+  const [submittingOffer, setSubmittingOffer] = useState(false);
+  const [offerForm, setOfferForm] = useState({
+    from: '',
+    to: '',
+    travelDate: new Date().toISOString().split('T')[0],
+    departureTime: '09:00',
+    seats: 3,
+    vehicleModel: '',
+    vehicleNumber: '',
+  });
   
   const fromRef = useRef(null);
   const toRef = useRef(null);
@@ -85,7 +100,11 @@ const PoolingHome = () => {
   useEffect(() => {
     const loadData = async () => {
       try {
-        const response = await userService.searchPoolingRoutes({});
+        const [searchRes, offersRes] = await Promise.allSettled([
+          userService.searchPoolingRoutes({}),
+          userService.getMyOfferedPoolingRides(),
+        ]);
+        const response = searchRes.status === 'fulfilled' ? searchRes.value : null;
         const routes = Array.isArray(response?.data?.data) ? response.data.data : Array.isArray(response?.data) ? response.data : [];
         
         // Extract unique locations for suggestions
@@ -99,6 +118,11 @@ const PoolingHome = () => {
           .map(normalizePopularRoute)
           .filter((route) => route.id);
         setPopularRoutes(activeRoutes);
+
+        if (offersRes.status === 'fulfilled') {
+          const offersList = offersRes.value?.data?.data || offersRes.value?.data || [];
+          setMyOffers(Array.isArray(offersList) ? offersList : []);
+        }
       } catch (error) {
         setPopularRoutes([]);
       }
@@ -129,6 +153,69 @@ const PoolingHome = () => {
     setSearch(prev => ({ ...prev, from: prev.to, to: prev.from }));
   };
 
+  const handleOfferSubmit = async (e) => {
+    e.preventDefault();
+    if (!offerForm.from.trim() || !offerForm.to.trim()) {
+      toast.error('Please enter both origin and destination');
+      return;
+    }
+    setSubmittingOffer(true);
+    try {
+      await userService.offerPoolingRide({
+        from: offerForm.from.trim(),
+        to: offerForm.to.trim(),
+        travelDate: offerForm.travelDate,
+        departureTime: offerForm.departureTime,
+        seats: Number(offerForm.seats || 3),
+        vehicleModel: offerForm.vehicleModel.trim(),
+        vehicleNumber: offerForm.vehicleNumber.trim(),
+      });
+      toast.success('Your pooling ride is now live!');
+      setShowOfferModal(false);
+      setOfferForm({
+        from: '',
+        to: '',
+        travelDate: new Date().toISOString().split('T')[0],
+        departureTime: '09:00',
+        seats: 3,
+        vehicleModel: '',
+        vehicleNumber: '',
+      });
+      const [searchRes, offersRes] = await Promise.allSettled([
+        userService.searchPoolingRoutes({}),
+        userService.getMyOfferedPoolingRides(),
+      ]);
+      if (offersRes.status === 'fulfilled') {
+        const offersList = offersRes.value?.data?.data || offersRes.value?.data || [];
+        setMyOffers(Array.isArray(offersList) ? offersList : []);
+      }
+      if (searchRes.status === 'fulfilled') {
+        const routes = searchRes.value?.data?.data || searchRes.value?.data || [];
+        setPopularRoutes(
+          routes
+            .filter((r) => String(r?.status || '').toLowerCase() === 'active' && r?.active !== false)
+            .slice(0, 6)
+            .map(normalizePopularRoute)
+            .filter((r) => r.id),
+        );
+      }
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Could not publish ride offer');
+    } finally {
+      setSubmittingOffer(false);
+    }
+  };
+
+  const handleCancelOffer = async (offerId) => {
+    try {
+      await userService.cancelMyOfferedPoolingRide(offerId);
+      toast.success('Offered ride cancelled');
+      setMyOffers((prev) => prev.map((o) => (String(o._id) === String(offerId) ? { ...o, status: 'paused', active: false } : o)));
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Could not cancel ride');
+    }
+  };
+
   const filteredFrom = allSuggestions.origins.filter(loc => 
     loc.toLowerCase().includes(search.from.toLowerCase()) && loc !== search.from
   );
@@ -151,9 +238,14 @@ const PoolingHome = () => {
           >
             <ArrowLeft size={20} />
           </button>
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white/10 backdrop-blur-md border border-white/10">
-            <Users size={18} className="text-indigo-200" />
-          </div>
+          <button
+            type="button"
+            onClick={() => setShowOfferModal(true)}
+            className="flex items-center gap-2 rounded-2xl bg-indigo-500 px-4 py-2.5 text-xs font-black uppercase tracking-wider text-white shadow-lg shadow-indigo-500/30 transition hover:bg-indigo-400 active:scale-95"
+          >
+            <Plus size={16} />
+            Offer Ride
+          </button>
         </div>
 
         <div className="relative z-10 flex items-end justify-between">
@@ -387,6 +479,54 @@ const PoolingHome = () => {
         </div>
       </div>
 
+      {/* My Offered Rides */}
+      {myOffers.length > 0 && (
+        <div className="mt-12 px-6">
+          <div className="mb-5 flex items-center justify-between">
+            <div>
+              <h2 className="text-xl font-black text-slate-900 tracking-tight">My Offered Rides</h2>
+              <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">Rides you published</p>
+            </div>
+          </div>
+          <div className="space-y-4">
+            {myOffers.map((offer) => {
+              const isActive = offer.status === 'active' && offer.active !== false;
+              const sched = offer.schedules?.[0] || {};
+              return (
+                <div key={offer._id} className="rounded-[28px] border border-slate-100 bg-white p-5 shadow-sm">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-black text-slate-900">
+                        {offer.originLabel} → {offer.destinationLabel}
+                      </p>
+                      <p className="mt-1 text-[11px] font-bold text-slate-500">
+                        {offer.travelDate || 'Scheduled'} · {sched.departureTime || '--'} · {offer.maxSeatsPerBooking || 1} seats
+                      </p>
+                      <p className="mt-1 text-[11px] font-semibold text-indigo-600">
+                        Bookings: {Array.isArray(offer.bookings) ? offer.bookings.filter((b) => b.bookingStatus !== 'cancelled').length : 0}
+                      </p>
+                    </div>
+                    {isActive ? (
+                      <button
+                        type="button"
+                        onClick={() => handleCancelOffer(offer._id)}
+                        className="rounded-xl bg-rose-50 px-3 py-1.5 text-[10px] font-black uppercase tracking-wider text-rose-600 hover:bg-rose-100"
+                      >
+                        Cancel
+                      </button>
+                    ) : (
+                      <span className="rounded-xl bg-slate-100 px-3 py-1.5 text-[10px] font-black uppercase tracking-wider text-slate-500">
+                        Cancelled
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Safety Section */}
       <div className="mt-16 px-6">
         <div className="rounded-[40px] bg-slate-900 p-8 text-white relative overflow-hidden">
@@ -412,6 +552,127 @@ const PoolingHome = () => {
           <div className="absolute top-0 right-0 -mr-10 -mt-10 w-40 h-40 bg-indigo-500/10 rounded-full blur-3xl" />
         </div>
       </div>
+      {/* Offer Ride Modal */}
+      <AnimatePresence>
+        {showOfferModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[200] flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+          >
+            <motion.form
+              initial={{ y: 40, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: 40, opacity: 0 }}
+              onSubmit={handleOfferSubmit}
+              className="w-full max-w-md rounded-[32px] bg-white p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
+                    <Car size={20} />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-black text-slate-900">Offer a Pooling Ride</h3>
+                    <p className="text-[11px] font-semibold text-slate-400">Share empty seats on your trip</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowOfferModal(false)}
+                  className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-500 hover:bg-slate-200"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                <input
+                  type="text"
+                  required
+                  placeholder="From (Origin city / area)"
+                  value={offerForm.from}
+                  onChange={(e) => setOfferForm((prev) => ({ ...prev, from: e.target.value }))}
+                  className="w-full rounded-2xl bg-slate-50 px-4 py-3 text-sm font-bold text-slate-900 outline-none focus:ring-2 focus:ring-indigo-200"
+                />
+                <input
+                  type="text"
+                  required
+                  placeholder="To (Destination city / area)"
+                  value={offerForm.to}
+                  onChange={(e) => setOfferForm((prev) => ({ ...prev, to: e.target.value }))}
+                  className="w-full rounded-2xl bg-slate-50 px-4 py-3 text-sm font-bold text-slate-900 outline-none focus:ring-2 focus:ring-indigo-200"
+                />
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="mb-1 block text-[10px] font-black uppercase tracking-wider text-slate-400">Date</label>
+                    <input
+                      type="date"
+                      required
+                      value={offerForm.travelDate}
+                      onChange={(e) => setOfferForm((prev) => ({ ...prev, travelDate: e.target.value }))}
+                      className="w-full rounded-2xl bg-slate-50 px-3 py-2.5 text-sm font-bold text-slate-900 outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[10px] font-black uppercase tracking-wider text-slate-400">Departure</label>
+                    <input
+                      type="time"
+                      required
+                      value={offerForm.departureTime}
+                      onChange={(e) => setOfferForm((prev) => ({ ...prev, departureTime: e.target.value }))}
+                      className="w-full rounded-2xl bg-slate-50 px-3 py-2.5 text-sm font-bold text-slate-900 outline-none"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-3 gap-3">
+                  <div>
+                    <label className="mb-1 block text-[10px] font-black uppercase tracking-wider text-slate-400">Seats</label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="8"
+                      required
+                      value={offerForm.seats}
+                      onChange={(e) => setOfferForm((prev) => ({ ...prev, seats: Number(e.target.value || 1) }))}
+                      className="w-full rounded-2xl bg-slate-50 px-3 py-2.5 text-sm font-bold text-slate-900 outline-none"
+                    />
+                  </div>
+                  <div className="col-span-2">
+                    <label className="mb-1 block text-[10px] font-black uppercase tracking-wider text-slate-400">Car Model</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Swift Dzire"
+                      value={offerForm.vehicleModel}
+                      onChange={(e) => setOfferForm((prev) => ({ ...prev, vehicleModel: e.target.value }))}
+                      className="w-full rounded-2xl bg-slate-50 px-3 py-2.5 text-sm font-bold text-slate-900 outline-none"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[10px] font-black uppercase tracking-wider text-slate-400">Vehicle Number (Optional)</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. MH12AB1234"
+                    value={offerForm.vehicleNumber}
+                    onChange={(e) => setOfferForm((prev) => ({ ...prev, vehicleNumber: e.target.value.toUpperCase() }))}
+                    className="w-full rounded-2xl bg-slate-50 px-4 py-2.5 text-sm font-bold text-slate-900 outline-none"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={submittingOffer}
+                className="w-full rounded-2xl bg-slate-900 py-3.5 text-sm font-black text-white shadow-lg transition hover:bg-black disabled:opacity-50"
+              >
+                {submittingOffer ? 'Publishing...' : 'Publish Ride Offer'}
+              </button>
+            </motion.form>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

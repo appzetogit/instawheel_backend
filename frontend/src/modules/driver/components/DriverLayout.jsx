@@ -211,7 +211,7 @@ const DriverLayout = () => {
             return;
         }
 
-        if (isPoolingConsoleRoute(currentPath) && authenticatedRole !== 'pooling_driver') {
+        if (isPoolingConsoleRoute(currentPath) && !['pooling_driver', 'driver'].includes(authenticatedRole)) {
             setIsAllowed(false);
             navigate(authenticatedHome, { replace: true });
             return;
@@ -272,7 +272,7 @@ const DriverLayout = () => {
                     return;
                 }
 
-                if (isPoolingConsoleRoute(currentPath) && effectiveRole !== 'pooling_driver') {
+                if (isPoolingConsoleRoute(currentPath) && !['pooling_driver', 'driver'].includes(effectiveRole)) {
                     navigate(getAuthenticatedDriverHome(currentPath, effectiveRole), { replace: true });
                     return;
                 }

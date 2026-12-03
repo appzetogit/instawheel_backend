@@ -9,7 +9,10 @@ import { authenticate } from "../../middlewares/authMiddleware.js";
 import { getPendingRideOffers } from "../controllers/rideOfferController.js";
 import {
   boardPoolingPassenger,
+  cancelDriverPoolingOffer,
   completePoolingDriverTrip,
+  createDriverPoolingOffer,
+  getDriverPoolingOffers,
   getPoolingDriverEarnings,
   getPoolingDriverTrips,
   startPoolingDriverTrip,
@@ -203,14 +206,17 @@ driverRouter.get(
 );
 driverRouter.get(
   "/pooling/bookings",
-  authenticate(["pooling_driver"], { allowPending: true }),
+  authenticate(["driver", "pooling_driver"], { allowPending: true }),
   asyncHandler(getPoolingDriverBookings),
 );
-driverRouter.get("/pooling/trips", authenticate(["pooling_driver"]), asyncHandler(getPoolingDriverTrips));
-driverRouter.post("/pooling/trips/start", authenticate(["pooling_driver"]), asyncHandler(startPoolingDriverTrip));
-driverRouter.post("/pooling/trips/complete", authenticate(["pooling_driver"]), asyncHandler(completePoolingDriverTrip));
-driverRouter.post("/pooling/bookings/:id/board", authenticate(["pooling_driver"]), asyncHandler(boardPoolingPassenger));
-driverRouter.get("/pooling/earnings", authenticate(["pooling_driver"]), asyncHandler(getPoolingDriverEarnings));
+driverRouter.get("/pooling/trips", authenticate(["driver", "pooling_driver"]), asyncHandler(getPoolingDriverTrips));
+driverRouter.post("/pooling/trips/start", authenticate(["driver", "pooling_driver"]), asyncHandler(startPoolingDriverTrip));
+driverRouter.post("/pooling/trips/complete", authenticate(["driver", "pooling_driver"]), asyncHandler(completePoolingDriverTrip));
+driverRouter.post("/pooling/bookings/:id/board", authenticate(["driver", "pooling_driver"]), asyncHandler(boardPoolingPassenger));
+driverRouter.get("/pooling/earnings", authenticate(["driver", "pooling_driver"]), asyncHandler(getPoolingDriverEarnings));
+driverRouter.post("/pooling/offers", authenticate(["driver", "pooling_driver"]), asyncHandler(createDriverPoolingOffer));
+driverRouter.get("/pooling/offers", authenticate(["driver", "pooling_driver"]), asyncHandler(getDriverPoolingOffers));
+driverRouter.patch("/pooling/offers/:id/cancel", authenticate(["driver", "pooling_driver"]), asyncHandler(cancelDriverPoolingOffer));
 driverRouter.patch(
   "/me",
   authenticate(["driver", "owner"]),

@@ -109,4 +109,28 @@ export const userService = {
     const response = await api.get('/users/pooling/bookings');
     return response;
   },
+  offerPoolingRide: async (payload) => {
+    const response = await api.post('/users/pooling/offers', payload);
+    return response;
+  },
+  getMyOfferedPoolingRides: async () => {
+    const response = await api.get('/users/pooling/offers');
+    return response;
+  },
+  cancelMyOfferedPoolingRide: async (id) => {
+    const response = await api.patch(`/users/pooling/offers/${id}/cancel`);
+    return response;
+  },
+  startMyOfferedPoolingTrip: async (id, payload) => {
+    const response = await api.post(`/users/pooling/offers/${id}/start`, payload);
+    return response;
+  },
+  boardMyOfferedPoolingPassenger: async (id, bookingId, otp) => {
+    const response = await api.post(`/users/pooling/offers/${id}/bookings/${bookingId}/board`, { otp });
+    return response;
+  },
+  completeMyOfferedPoolingTrip: async (id, payload) => {
+    const response = await api.post(`/users/pooling/offers/${id}/complete`, payload);
+    return response;
+  },
 };

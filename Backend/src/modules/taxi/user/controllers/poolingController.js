@@ -17,6 +17,16 @@ import {
   seatCountOf,
   stopKm,
 } from '../../services/poolingFareService.js';
+import {
+  cancelPoolingOffer,
+  createPoolingOffer,
+  listMyPoolingOffers,
+} from '../../services/poolingOfferService.js';
+import {
+  boardPassenger,
+  completeTrip,
+  startTrip,
+} from '../../services/poolingTripService.js';
 
 const ok = (res, data, message) => res.status(200).json({ success: true, data, message });
 const created = (res, data, message) => res.status(201).json({ success: true, data, message });
@@ -168,11 +178,16 @@ const prepareBooking = async (body, { requireSeats = true } = {}) => {
     if (invalid) throw new ApiError(400, `Seat ${invalid} is not available in this vehicle`);
   }
 
+  if (route.travelDate && route.travelDate !== travelDate) {
+    throw new ApiError(400, `This ride is only available on ${route.travelDate}`);
+  }
+
   const departure = await assertBookable({ route, schedule, vehicleId, travelDate });
   const others = await othersOnTrip({ routeId, vehicleId, scheduleId, travelDate });
   const quote = quoteBooking({ route, vehicle, pickupStop, dropStop, seats, others });
   if (quote.error) throw new ApiError(400, quote.error);
-  if (!Number.isFinite(quote.maxTotal) || quote.maxTotal <= 0) throw new ApiError(400, 'Pooling fare is not configured');
+  // HIDDEN (pooling charges): allow free/zero-fare pooling rides
+  // if (!Number.isFinite(quote.maxTotal) || quote.maxTotal <= 0) throw new ApiError(400, 'Pooling fare is not configured');
 
   return { routeId, vehicleId, scheduleId, travelDate, selectedSeats, route, vehicle, schedule, pickupStop, dropStop, seats, departure, quote };
 };
@@ -274,10 +289,17 @@ export const searchPoolingRoutes = asyncHandler(async (req, res) => {
   const escape = (v) => String(v || '').trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const from = escape(req.query.from);
   const to = escape(req.query.to);
+  const rawDate = toCleanString(req.query.travelDate || req.query.date);
+  const today = new Date().toISOString().slice(0, 10);
   const filter = { status: 'active', active: { $ne: false } };
   const clauses = [];
   if (from) clauses.push({ originLabel: { $regex: from, $options: 'i' } });
   if (to) clauses.push({ destinationLabel: { $regex: to, $options: 'i' } });
+  if (rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
+    clauses.push({ $or: [{ travelDate: '' }, { travelDate: { $exists: false } }, { travelDate: rawDate }] });
+  } else {
+    clauses.push({ $or: [{ travelDate: '' }, { travelDate: { $exists: false } }, { travelDate: { $gte: today } }] });
+  }
   if (clauses.length) filter.$and = clauses;
 
   const routes = await PoolingRoute.find(filter).populate('assignedVehicleTypeIds');
@@ -333,6 +355,9 @@ export const createPoolingBookingOrder = asyncHandler(async (req, res) => {
   if (!userId) throw new ApiError(401, 'User authentication is required');
 
   const p = await prepareBooking(req.body || {});
+  if (p.route?.offeredByUserId && String(p.route.offeredByUserId) === userId) {
+    throw new ApiError(400, 'You cannot book your own offered ride');
+  }
   const alreadyBooked = await getBookedSeatIds(p);
   const conflict = p.selectedSeats.find((seatId) => alreadyBooked.includes(seatId));
   if (conflict) throw new ApiError(409, `Seat ${conflict} was already booked by another user`);
@@ -474,6 +499,9 @@ export const createPoolingBooking = asyncHandler(async (req, res) => {
   if (!userId) throw new ApiError(401, 'User authentication is required');
 
   const p = await prepareBooking(req.body || {});
+  if (p.route?.offeredByUserId && String(p.route.offeredByUserId) === userId) {
+    throw new ApiError(400, 'You cannot book your own offered ride');
+  }
   const alreadyBooked = await getBookedSeatIds(p);
   const conflict = p.selectedSeats.find((seatId) => alreadyBooked.includes(seatId));
   if (conflict) throw new ApiError(409, `Seat ${conflict} was just booked by another user.`);
@@ -595,4 +623,85 @@ export const cancelMyPoolingBooking = asyncHandler(async (req, res) => {
   }
 
   return ok(res, { bookingId: booking.bookingId, refundAmount: refund, refundTo: refund > 0 ? 'wallet' : '', freeCancelHours: FREE_CANCEL_HOURS }, refund > 0 ? 'Booking cancelled. Refund added to your wallet.' : 'Booking cancelled. It was too close to departure for a refund.');
+});
+
+// ---- User-offered pooling rides ---------------------------------------------
+export const offerPoolingRide = asyncHandler(async (req, res) => {
+  const userId = getCurrentUserId(req);
+  if (!userId) throw new ApiError(401, 'User authentication is required');
+  const route = await createPoolingOffer({
+    actorRole: 'user',
+    actorId: userId,
+    body: req.body || {},
+  });
+  return created(res, withPrimaryVehicleDriver(route), 'Pooling ride offered successfully');
+});
+
+export const getMyOfferedPoolingRides = asyncHandler(async (req, res) => {
+  const userId = getCurrentUserId(req);
+  if (!userId) throw new ApiError(401, 'User authentication is required');
+  const offers = await listMyPoolingOffers({
+    actorRole: 'user',
+    actorId: userId,
+  });
+  return ok(res, offers, 'Offered pooling rides fetched successfully');
+});
+
+export const cancelMyOfferedPoolingRide = asyncHandler(async (req, res) => {
+  const userId = getCurrentUserId(req);
+  if (!userId) throw new ApiError(401, 'User authentication is required');
+  const result = await cancelPoolingOffer({
+    actorRole: 'user',
+    actorId: userId,
+    routeId: req.params.id,
+  });
+  return ok(res, result, 'Offered pooling ride cancelled');
+});
+
+const assertMyOfferedRoute = async (userId, routeId) => {
+  const route = await PoolingRoute.findOne({ _id: routeId, offeredByUserId: userId }).lean();
+  if (!route) throw new ApiError(404, 'Offered pooling ride not found');
+  const vehicleId = String(route.assignedVehicleTypeIds?.[0] || '');
+  const scheduleId = String(route.schedules?.[0]?.id || 'sched_1');
+  const travelDate = route.travelDate || new Date().toISOString().slice(0, 10);
+  if (!vehicleId) throw new ApiError(400, 'No vehicle assigned to this offered ride');
+  return { route, vehicleId, scheduleId, travelDate };
+};
+
+export const startMyOfferedPoolingTrip = asyncHandler(async (req, res) => {
+  const userId = getCurrentUserId(req);
+  if (!userId) throw new ApiError(401, 'User authentication is required');
+  const { vehicleId, scheduleId, travelDate } = await assertMyOfferedRoute(userId, req.params.id);
+  const result = await startTrip({
+    vehicleId,
+    routeId: req.params.id,
+    scheduleId: req.body?.scheduleId || scheduleId,
+    travelDate: req.body?.travelDate || travelDate,
+  });
+  return ok(res, result, 'Offered pooling trip started');
+});
+
+export const boardMyOfferedPoolingPassenger = asyncHandler(async (req, res) => {
+  const userId = getCurrentUserId(req);
+  if (!userId) throw new ApiError(401, 'User authentication is required');
+  const { vehicleId } = await assertMyOfferedRoute(userId, req.params.id);
+  const result = await boardPassenger({
+    vehicleId,
+    bookingId: req.params.bookingId,
+    otp: req.body?.otp,
+  });
+  return ok(res, result, 'Passenger boarded');
+});
+
+export const completeMyOfferedPoolingTrip = asyncHandler(async (req, res) => {
+  const userId = getCurrentUserId(req);
+  if (!userId) throw new ApiError(401, 'User authentication is required');
+  const { vehicleId, scheduleId, travelDate } = await assertMyOfferedRoute(userId, req.params.id);
+  const result = await completeTrip({
+    vehicleId,
+    routeId: req.params.id,
+    scheduleId: req.body?.scheduleId || scheduleId,
+    travelDate: req.body?.travelDate || travelDate,
+  });
+  return ok(res, result, 'Offered pooling trip completed');
 });

@@ -79,6 +79,12 @@ import {
   getMyPoolingBooking,
   quotePoolingBooking,
   cancelMyPoolingBooking,
+  offerPoolingRide,
+  getMyOfferedPoolingRides,
+  cancelMyOfferedPoolingRide,
+  startMyOfferedPoolingTrip,
+  boardMyOfferedPoolingPassenger,
+  completeMyOfferedPoolingTrip,
 } from '../controllers/poolingController.js';
 import { getAppBootstrap, getAppModules, getGeneralSettingsCategory, getGoodsTypes, getPublicRentalVehicleCatalog, getPublicVehicleTypeCatalog, getPublicLandingContent, getPublicLegalContent, submitWebsiteEnquiry } from '../../admin/controllers/adminController.js';
 import { getPublicCancellationReasons } from '../../admin/controllers/cancellationReasonController.js';
@@ -189,3 +195,9 @@ userRouter.get('/pooling/bookings', authenticate(['user']), asyncHandler(getMyPo
 userRouter.get('/pooling/bookings/:id', authenticate(['user']), asyncHandler(getMyPoolingBooking));
 userRouter.patch('/pooling/bookings/:id/cancel', authenticate(['user']), asyncHandler(cancelMyPoolingBooking));
 userRouter.post('/pooling/quote', authenticate(['user']), asyncHandler(quotePoolingBooking));
+userRouter.post('/pooling/offers', authenticate(['user']), asyncHandler(offerPoolingRide));
+userRouter.get('/pooling/offers', authenticate(['user']), asyncHandler(getMyOfferedPoolingRides));
+userRouter.patch('/pooling/offers/:id/cancel', authenticate(['user']), asyncHandler(cancelMyOfferedPoolingRide));
+userRouter.post('/pooling/offers/:id/start', authenticate(['user']), asyncHandler(startMyOfferedPoolingTrip));
+userRouter.post('/pooling/offers/:id/bookings/:bookingId/board', authenticate(['user']), asyncHandler(boardMyOfferedPoolingPassenger));
+userRouter.post('/pooling/offers/:id/complete', authenticate(['user']), asyncHandler(completeMyOfferedPoolingTrip));

@@ -487,6 +487,9 @@ export const startPoolingDriverTrip = (payload) => api.post("/drivers/pooling/tr
 export const completePoolingDriverTrip = (payload) => api.post("/drivers/pooling/trips/complete", payload, withDriverAuth());
 export const boardPoolingPassenger = (bookingId, otp) => api.post(`/drivers/pooling/bookings/${bookingId}/board`, { otp }, withDriverAuth());
 export const getPoolingDriverEarnings = () => api.get("/drivers/pooling/earnings", withDriverAuth());
+export const createDriverPoolingOffer = (payload) => api.post("/drivers/pooling/offers", payload, withDriverAuth());
+export const getDriverPoolingOffers = () => api.get("/drivers/pooling/offers", withDriverAuth());
+export const cancelDriverPoolingOffer = (id) => api.patch(`/drivers/pooling/offers/${id}/cancel`, {}, withDriverAuth());
 
 export const getDriverRideHistory = (params = {}) =>
   api.get("/rides", withDriverAuth({ params }));

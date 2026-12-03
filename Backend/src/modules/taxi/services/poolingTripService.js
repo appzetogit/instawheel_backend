@@ -52,32 +52,51 @@ const tripBookings = ({ routeId, vehicleId, scheduleId, travelDate, statuses }) 
     ...(statuses ? { bookingStatus: { $in: statuses } } : {}),
   });
 
-/** All of this vehicle's trips (grouped bookings) for the driver app. */
-export const listDriverTrips = async ({ vehicleId }) => {
+/** All of this driver/vehicle's trips (grouped bookings) for the driver app. */
+export const listDriverTrips = async ({ vehicleId, vehicleIds }) => {
+  const ids = Array.isArray(vehicleIds) && vehicleIds.length
+    ? vehicleIds
+    : vehicleId
+      ? [vehicleId]
+      : [];
+  if (ids.length === 0) return [];
+
   const since = new Date(Date.now() - 45 * 86400000);
-  const [vehicle, bookings] = await Promise.all([
-    PoolingVehicle.findById(vehicleId).lean(),
-    PoolingBooking.find({ vehicle: vehicleId, travelDate: { $gte: since } })
+  const [vehicles, bookings] = await Promise.all([
+    PoolingVehicle.find({ _id: { $in: ids } }).lean(),
+    PoolingBooking.find({ vehicle: { $in: ids }, travelDate: { $gte: since } })
       .populate({ path: 'user', model: User, select: 'name phone' })
       .populate({ path: 'route', model: PoolingRoute })
       .sort({ travelDate: -1, createdAt: 1 })
       .lean(),
   ]);
-  if (!vehicle) throw new ApiError(404, 'Pooling vehicle not found');
+  if (!vehicles.length) return [];
+  const vehicleById = Object.fromEntries(vehicles.map((v) => [String(v._id), v]));
 
   const groups = new Map();
   for (const b of bookings) {
     if (!b.route?._id) continue;
-    const key = `${b.route._id}|${b.scheduleId}|${utcDay(b.travelDate)}`;
-    if (!groups.has(key)) groups.set(key, { route: b.route, scheduleId: b.scheduleId, travelDate: utcDay(b.travelDate), bookings: [] });
+    const vId = String(b.vehicle || ids[0]);
+    const key = `${b.route._id}|${vId}|${b.scheduleId}|${utcDay(b.travelDate)}`;
+    if (!groups.has(key)) {
+      groups.set(key, {
+        route: b.route,
+        vehicleId: vId,
+        vehicle: vehicleById[vId] || vehicles[0],
+        scheduleId: b.scheduleId,
+        travelDate: utcDay(b.travelDate),
+        bookings: [],
+      });
+    }
     groups.get(key).bookings.push(b);
   }
-  const trips = await PoolingTrip.find({ vehicle: vehicleId, travelDate: { $in: [...groups.values()].map((g) => g.travelDate) } }).lean();
-  const tripByKey = Object.fromEntries(trips.map((t) => [`${t.route}|${t.scheduleId}|${t.travelDate}`, t]));
+  const trips = await PoolingTrip.find({ vehicle: { $in: ids }, travelDate: { $in: [...groups.values()].map((g) => g.travelDate) } }).lean();
+  const tripByKey = Object.fromEntries(trips.map((t) => [`${t.route}|${t.vehicle}|${t.scheduleId}|${t.travelDate}`, t]));
   const today = istDay();
 
   return [...groups.entries()].map(([key, g]) => {
     const trip = tripByKey[key] || null;
+    const vehicle = g.vehicle;
     const schedule = (g.route.schedules || []).find((s) => s.id === g.scheduleId) || {};
     const live = g.bookings.filter((b) => ['confirmed', 'boarded'].includes(b.bookingStatus));
     const estimate = trip?.status === 'completed' ? [] : settleShares({ route: g.route, vehicle, bookings: live });
@@ -86,6 +105,7 @@ export const listDriverTrips = async ({ vehicleId }) => {
 
     return {
       key,
+      vehicleId: g.vehicleId,
       routeId: String(g.route._id),
       routeName: g.route.routeName,
       origin: g.route.originLabel,
