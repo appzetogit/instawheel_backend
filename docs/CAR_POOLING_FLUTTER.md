@@ -1,5 +1,11 @@
 # PALKI Car Pooling — Flutter implementation guide
 
+> **UPDATE (Unified Driver + User Offer Ride + Free/Zero-Fare Flow):**  
+> Please also read [`CAR_POOLING_UNIFIED_AND_OFFERS_FLUTTER.md`](./CAR_POOLING_UNIFIED_AND_OFFERS_FLUTTER.md) for the latest changes:
+> - Regular drivers (`role: "driver"`) can access all `/drivers/pooling/*` APIs without separate `pooling_driver` registration.
+> - Users & Drivers can offer/publish Car Pooling rides (`POST /users/pooling/offers` and `POST /drivers/pooling/offers`).
+> - Payments/charges/commissions are hidden (`fare: 0`, direct booking via `POST /users/pooling/bookings`).
+
 Base URL: `https://instaawheels.com/api/v1`
 All requests: `Authorization: Bearer <token>`, `Content-Type: application/json`.
 Every response is `{ "success": true|false, "data": ..., "message": "..." }`. On error `success=false` and `message` is safe to show to the user.
