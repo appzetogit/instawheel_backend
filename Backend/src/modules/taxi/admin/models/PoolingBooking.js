@@ -106,7 +106,7 @@ const poolingBookingSchema = new mongoose.Schema(
     },
     bookingStatus: {
       type: String,
-      enum: ['confirmed', 'boarded', 'cancelled', 'completed', 'no_show'],
+      enum: ['pending', 'confirmed', 'boarded', 'cancelled', 'rejected', 'completed', 'no_show'],
       default: 'confirmed',
     },
     // Where on the route the rider gets on / off (km from the first stop).
@@ -124,6 +124,10 @@ const poolingBookingSchema = new mongoose.Schema(
     ownerShareAmount: { type: Number, default: 0 },
     driverEarningAmount: { type: Number, default: 0 },
     boardedAt: { type: Date, default: null },
+    acceptedAt: { type: Date, default: null },
+    rejectedAt: { type: Date, default: null },
+    rejectedBy: { type: String, default: '' },
+    rejectionReason: { type: String, default: '' },
     settledAt: { type: Date, default: null },
     cancelledAt: { type: Date, default: null },
     cancelledBy: { type: String, default: '' },

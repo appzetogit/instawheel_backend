@@ -26,10 +26,13 @@ import {
   registerUserPoolingVehicle,
 } from '../../services/poolingOfferService.js';
 import {
+  acceptPoolingBooking,
   boardPassenger,
   completeTrip,
+  rejectPoolingBooking,
   startTrip,
 } from '../../services/poolingTripService.js';
+import { sendPushNotificationToEntities } from '../../services/pushNotificationService.js';
 
 const ok = (res, data, message) => res.status(200).json({ success: true, data, message });
 const created = (res, data, message) => res.status(201).json({ success: true, data, message });
@@ -257,10 +260,11 @@ const serializePoolingBooking = (booking, extra = {}) => {
     currency: booking?.currency || 'INR',
     paymentStatus: booking?.paymentStatus || 'pending',
     bookingStatus: booking?.bookingStatus || 'confirmed',
+    rejectionReason: booking?.rejectionReason || '',
     boardingOtp: ['confirmed', 'boarded'].includes(booking?.bookingStatus) ? booking?.otp || '' : '',
     travelDate: booking?.travelDate || '',
     travelDay,
-    canCancel: booking?.bookingStatus === 'confirmed',
+    canCancel: ['pending', 'confirmed'].includes(booking?.bookingStatus),
     createdAt: booking?.createdAt || null,
     updatedAt: booking?.updatedAt || null,
     payment: { provider: booking?.payment?.provider, paymentId: booking?.payment?.paymentId, status: booking?.payment?.status, paidAt: booking?.payment?.paidAt },
@@ -518,6 +522,12 @@ export const createPoolingBooking = asyncHandler(async (req, res) => {
   const conflict = p.selectedSeats.find((seatId) => alreadyBooked.includes(seatId));
   if (conflict) throw new ApiError(409, `Seat ${conflict} was just booked by another user.`);
 
+  const isHostOffered = ['user', 'driver'].includes(String(p.route?.offeredByRole || ''));
+  const requiresApproval =
+    p.route?.poolingRules?.allowInstantBooking === false ||
+    (isHostOffered && p.route?.poolingRules?.allowInstantBooking !== true);
+  const initialStatus = requiresApproval ? 'pending' : 'confirmed';
+
   // HIDDEN (pooling payment): Direct booking without payment / commission
   const booking = await PoolingBooking.create({
     bookingId: createPoolingBookingCode(),
@@ -540,7 +550,7 @@ export const createPoolingBooking = asyncHandler(async (req, res) => {
     ownerCommissionPercentage: 0,
     currency: 'INR',
     paymentStatus: 'paid',
-    bookingStatus: 'confirmed',
+    bookingStatus: initialStatus,
     travelDate: new Date(`${p.travelDate}T00:00:00.000Z`),
     pickupLabel: p.pickupStop.name || p.pickupStop.address || p.route.originLabel || '',
     dropLabel: p.dropStop.name || p.dropStop.address || p.route.destinationLabel || '',
@@ -560,9 +570,33 @@ export const createPoolingBooking = asyncHandler(async (req, res) => {
     throw error;
   }
 
+  if (initialStatus === 'pending') {
+    const hostUserIds = p.route?.offeredByUserId ? [String(p.route.offeredByUserId)] : [];
+    const hostDriverIds = p.route?.offeredByDriverId ? [String(p.route.offeredByDriverId)] : [];
+    if (hostUserIds.length || hostDriverIds.length) {
+      sendPushNotificationToEntities({
+        userIds: hostUserIds,
+        driverIds: hostDriverIds,
+        title: 'New Car Pooling Request',
+        body: `A rider requested ${p.selectedSeats.length} seat(s) on your ride.`,
+        data: {
+          type: 'pooling_booking_request',
+          routeId: String(p.routeId),
+          bookingId: String(booking._id),
+        },
+      }).catch(() => {});
+    }
+  }
+
   const populate = (q) => q.populate('route', 'routeName originLabel destinationLabel schedules').populate('vehicle', 'name vehicleNumber driverName driverPhone');
   const hydrated = await populate(PoolingBooking.findById(booking._id));
-  return created(res, serializePoolingBooking(hydrated), 'Pooling booking confirmed successfully');
+  return created(
+    res,
+    serializePoolingBooking(hydrated),
+    initialStatus === 'pending'
+      ? 'Pooling seat request sent. Waiting for host approval.'
+      : 'Pooling booking confirmed successfully',
+  );
 });
 
 /** The rider's bookings, each with what they are paying right now given who else is on the trip. */
@@ -607,7 +641,9 @@ export const cancelMyPoolingBooking = asyncHandler(async (req, res) => {
   const userId = getCurrentUserId(req);
   const booking = await PoolingBooking.findOne({ _id: req.params.id, user: userId }).populate('route', 'schedules routeName').lean();
   if (!booking) throw new ApiError(404, 'Booking not found');
-  if (booking.bookingStatus !== 'confirmed') throw new ApiError(409, 'Only a confirmed booking can be cancelled');
+  if (!['pending', 'confirmed'].includes(booking.bookingStatus)) {
+    throw new ApiError(409, 'Only a pending or confirmed booking can be cancelled');
+  }
 
   const schedule = (booking.route?.schedules || []).find((s) => s.id === booking.scheduleId);
   const day = new Date(booking.travelDate).toISOString().slice(0, 10);
@@ -615,7 +651,7 @@ export const cancelMyPoolingBooking = asyncHandler(async (req, res) => {
   const refund = departure.getTime() - Date.now() >= FREE_CANCEL_HOURS * 3600000 ? round2(booking.fare) : 0;
 
   const claimed = await PoolingBooking.findOneAndUpdate(
-    { _id: booking._id, bookingStatus: 'confirmed' },
+    { _id: booking._id, bookingStatus: { $in: ['pending', 'confirmed'] } },
     { $set: { bookingStatus: 'cancelled', cancelledAt: new Date(), cancelledBy: 'rider', refundAmount: refund, refundTo: refund > 0 ? 'wallet' : '' } },
     { returnDocument: 'after' },
   );
@@ -730,4 +766,27 @@ export const completeMyOfferedPoolingTrip = asyncHandler(async (req, res) => {
     travelDate: req.body?.travelDate || travelDate,
   });
   return ok(res, result, 'Offered pooling trip completed');
+});
+
+export const acceptMyOfferedPoolingPassenger = asyncHandler(async (req, res) => {
+  const userId = getCurrentUserId(req);
+  if (!userId) throw new ApiError(401, 'User authentication is required');
+  const { vehicleId } = await assertMyOfferedRoute(userId, req.params.id);
+  const result = await acceptPoolingBooking({
+    vehicleId,
+    bookingId: req.params.bookingId,
+  });
+  return ok(res, result, 'Pooling seat request accepted');
+});
+
+export const rejectMyOfferedPoolingPassenger = asyncHandler(async (req, res) => {
+  const userId = getCurrentUserId(req);
+  if (!userId) throw new ApiError(401, 'User authentication is required');
+  const { vehicleId } = await assertMyOfferedRoute(userId, req.params.id);
+  const result = await rejectPoolingBooking({
+    vehicleId,
+    bookingId: req.params.bookingId,
+    reason: req.body?.reason || '',
+  });
+  return ok(res, result, 'Pooling seat request declined');
 });

@@ -11,7 +11,9 @@
  */
 import crypto from 'node:crypto';
 import { PoolingBooking } from '../admin/models/PoolingBooking.js';
+import { PoolingSeatReservation } from '../admin/models/PoolingSeatReservation.js';
 import { PoolingTrip } from '../admin/models/PoolingTrip.js';
+import { sendPushNotificationToEntities } from './pushNotificationService.js';
 import { PoolingVehicle } from '../admin/models/PoolingVehicle.js';
 import { PoolingRoute } from '../admin/models/PoolingRoute.js';
 import { Owner } from '../admin/models/Owner.js';
@@ -176,6 +178,84 @@ export const boardPassenger = async ({ vehicleId, bookingId, otp }) => {
   booking.boardedAt = new Date();
   await booking.save();
   return { bookingId, status: 'boarded' };
+};
+
+export const acceptPoolingBooking = async ({ vehicleId, bookingId }) => {
+  const booking = await PoolingBooking.findOne({ _id: bookingId, vehicle: vehicleId });
+  if (!booking) throw new ApiError(404, 'Booking not found');
+  if (booking.bookingStatus === 'confirmed') {
+    return { bookingId: String(booking._id), status: 'confirmed', already: true };
+  }
+  if (booking.bookingStatus !== 'pending') {
+    throw new ApiError(409, `Booking is ${booking.bookingStatus}`);
+  }
+
+  if (!booking.otp) {
+    booking.otp = String(crypto.randomInt(1000, 10000));
+  }
+  booking.bookingStatus = 'confirmed';
+  booking.acceptedAt = new Date();
+  await booking.save();
+
+  const travelDateStr = utcDay(booking.travelDate);
+  const existingRes = await PoolingSeatReservation.find({ booking: booking._id }).select('seatId').lean();
+  const heldSet = new Set(existingRes.map((r) => String(r.seatId)));
+  const missingSeats = (booking.selectedSeats || []).filter((s) => !heldSet.has(String(s)));
+  if (missingSeats.length) {
+    try {
+      await PoolingSeatReservation.insertMany(
+        missingSeats.map((seatId) => ({
+          route: booking.route,
+          vehicle: booking.vehicle,
+          booking: booking._id,
+          scheduleId: booking.scheduleId,
+          travelDate: travelDateStr,
+          seatId,
+        })),
+        { ordered: true },
+      );
+    } catch (err) {
+      if (err?.code === 11000) throw new ApiError(409, 'One or more seats were already taken');
+      throw err;
+    }
+  }
+
+  sendPushNotificationToEntities({
+    userIds: [String(booking.user)],
+    title: 'Pooling Request Accepted',
+    body: 'Your car pooling seat request has been accepted by the host.',
+    data: { type: 'pooling_booking_accepted', bookingId: String(booking._id) },
+  }).catch(() => {});
+
+  return { bookingId: String(booking._id), status: 'confirmed', acceptedAt: booking.acceptedAt };
+};
+
+export const rejectPoolingBooking = async ({ vehicleId, bookingId, reason = '' }) => {
+  const booking = await PoolingBooking.findOne({ _id: bookingId, vehicle: vehicleId });
+  if (!booking) throw new ApiError(404, 'Booking not found');
+  if (booking.bookingStatus === 'rejected') {
+    return { bookingId: String(booking._id), status: 'rejected', already: true };
+  }
+  if (booking.bookingStatus !== 'pending') {
+    throw new ApiError(409, `Booking is ${booking.bookingStatus}`);
+  }
+
+  booking.bookingStatus = 'rejected';
+  booking.rejectedAt = new Date();
+  booking.rejectedBy = 'host';
+  booking.rejectionReason = String(reason || '').trim();
+  await booking.save();
+
+  await PoolingSeatReservation.deleteMany({ booking: booking._id });
+
+  sendPushNotificationToEntities({
+    userIds: [String(booking.user)],
+    title: 'Pooling Request Declined',
+    body: 'Your car pooling seat request was declined by the host.',
+    data: { type: 'pooling_booking_rejected', bookingId: String(booking._id) },
+  }).catch(() => {});
+
+  return { bookingId: String(booking._id), status: 'rejected', rejectedAt: booking.rejectedAt };
 };
 
 const creditRiderWallet = (userId, amount, bookingId, code) =>

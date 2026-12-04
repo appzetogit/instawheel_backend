@@ -8,6 +8,7 @@ import { asyncHandler } from "../../../../utils/asyncHandler.js";
 import { authenticate } from "../../middlewares/authMiddleware.js";
 import { getPendingRideOffers } from "../controllers/rideOfferController.js";
 import {
+  acceptPoolingDriverBooking,
   boardPoolingPassenger,
   cancelDriverPoolingOffer,
   completePoolingDriverTrip,
@@ -15,6 +16,7 @@ import {
   getDriverPoolingOffers,
   getPoolingDriverEarnings,
   getPoolingDriverTrips,
+  rejectPoolingDriverBooking,
   startPoolingDriverTrip,
 } from "../controllers/poolingDriverController.js";
 import {
@@ -212,6 +214,8 @@ driverRouter.get(
 driverRouter.get("/pooling/trips", authenticate(["driver", "pooling_driver"]), asyncHandler(getPoolingDriverTrips));
 driverRouter.post("/pooling/trips/start", authenticate(["driver", "pooling_driver"]), asyncHandler(startPoolingDriverTrip));
 driverRouter.post("/pooling/trips/complete", authenticate(["driver", "pooling_driver"]), asyncHandler(completePoolingDriverTrip));
+driverRouter.post("/pooling/bookings/:id/accept", authenticate(["driver", "pooling_driver"]), asyncHandler(acceptPoolingDriverBooking));
+driverRouter.post("/pooling/bookings/:id/reject", authenticate(["driver", "pooling_driver"]), asyncHandler(rejectPoolingDriverBooking));
 driverRouter.post("/pooling/bookings/:id/board", authenticate(["driver", "pooling_driver"]), asyncHandler(boardPoolingPassenger));
 driverRouter.get("/pooling/earnings", authenticate(["driver", "pooling_driver"]), asyncHandler(getPoolingDriverEarnings));
 driverRouter.post("/pooling/offers", authenticate(["driver", "pooling_driver"]), asyncHandler(createDriverPoolingOffer));

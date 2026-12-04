@@ -3,10 +3,12 @@ import { CalendarDays, KeyRound, Loader2, MapPin, Play, CheckCircle2, Wallet } f
 import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
+  acceptPoolingBooking,
   boardPoolingPassenger,
   completePoolingDriverTrip,
   getPoolingDriverEarnings,
   getPoolingDriverTrips,
+  rejectPoolingBooking,
   startPoolingDriverTrip,
 } from '../../services/registrationService';
 
@@ -20,14 +22,16 @@ const TRIP_TONE = {
   completed: 'bg-emerald-50 text-emerald-700',
 };
 const PAX_TONE = {
+  pending: 'bg-amber-50 text-amber-700',
   confirmed: 'bg-slate-100 text-slate-600',
   boarded: 'bg-sky-50 text-sky-700',
   completed: 'bg-emerald-50 text-emerald-700',
   no_show: 'bg-amber-50 text-amber-700',
   cancelled: 'bg-rose-50 text-rose-600',
+  rejected: 'bg-rose-50 text-rose-600',
 };
 
-const TripCard = ({ trip, busy, onStart, onComplete, onBoard }) => {
+const TripCard = ({ trip, busy, onStart, onComplete, onBoard, onAccept, onReject }) => {
   const [otps, setOtps] = useState({});
   const done = trip.status === 'completed';
   return (
@@ -61,6 +65,26 @@ const TripCard = ({ trip, busy, onStart, onComplete, onBoard }) => {
                 {/* HIDDEN (pooling payment): <p className="mt-1 text-[11px] font-semibold text-slate-500">{p.finalFare !== null ? `Fare ${rupees(p.finalFare)}` : p.estimatedFare !== null ? `Share ~${rupees(p.estimatedFare)}` : ''}</p> */}
               </div>
             </div>
+            {p.status === 'pending' ? (
+              <div className="mt-2 flex gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onAccept(p.bookingId)}
+                  className="flex-1 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-black text-white disabled:opacity-40"
+                >
+                  Accept
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onReject(p.bookingId)}
+                  className="flex-1 rounded-xl bg-rose-50 px-3 py-2 text-xs font-black text-rose-600 disabled:opacity-40"
+                >
+                  Reject
+                </button>
+              </div>
+            ) : null}
             {trip.status === 'started' && p.status === 'confirmed' ? (
               <div className="mt-2 flex gap-2">
                 <input
@@ -169,6 +193,8 @@ const PoolingDriverBookings = () => {
             onStart={() => act(() => startPoolingDriverTrip(keyOf(t)), 'Trip started')}
             onComplete={() => window.confirm('Complete the trip?') && act(() => completePoolingDriverTrip(keyOf(t)), 'Trip completed')}
             onBoard={(bookingId, otp) => act(() => boardPoolingPassenger(bookingId, otp), 'Rider boarded')}
+            onAccept={(bookingId) => act(() => acceptPoolingBooking(bookingId), 'Booking accepted')}
+            onReject={(bookingId) => act(() => rejectPoolingBooking(bookingId), 'Booking rejected')}
           />
         ))}
         {past.length ? <p className="pt-3 text-[11px] font-black uppercase tracking-widest text-slate-400">Completed</p> : null}

@@ -63,11 +63,15 @@
 ```
 - **Notes:**
   - Users **cannot** book their own offered ride (returns `400`).
-  - `fare` is `0`, `bookingStatus` is `"confirmed"`, and `boardingOtp` (4-digit OTP) is returned in `data`.
-- **Other Booking Endpoints (unchanged):**
-  - `GET /users/pooling/bookings` — list my bookings
-  - `GET /users/pooling/bookings/:id` — booking details + `boardingOtp`
-  - `PATCH /users/pooling/bookings/:id/cancel` — cancel confirmed booking and free seats
+  - For User/Driver offered rides (or when `allowInstantBooking === false`), booking starts in **`bookingStatus: "pending"`** ("Pending Host Approval"). `boardingOtp` is **hidden (`""`)** until the host accepts!
+  - Host receives a push notification (`type: "pooling_booking_request"`).
+  - Once accepted by host: `bookingStatus` becomes **`"confirmed"`** and `boardingOtp` is visible to the rider.
+  - If declined by host: `bookingStatus` becomes **`"rejected"`**, held seats are freed, and rider receives push notification (`type: "pooling_booking_rejected"`).
+  - `fare` is `0`, `paymentStatus` is `"paid"`, `payment.provider` is `"none"`.
+- **Other Booking Endpoints:**
+  - `GET /users/pooling/bookings` — list my bookings (`pending`, `confirmed`, `boarded`, `completed`, `rejected`, `cancelled`)
+  - `GET /users/pooling/bookings/:id` — booking details + `boardingOtp` (only when `confirmed` / `boarded`) + `rejectionReason`
+  - `PATCH /users/pooling/bookings/:id/cancel` — cancel `pending` or `confirmed` booking and free seats
 
 ---
 
@@ -136,10 +140,13 @@ A regular user **cannot** publish an offer until they register a vehicle once an
 - **Role:** `user`
 - Marks the offered ride `paused` / `active: false`, cancels all `confirmed` bookings on it, and frees all seat reservations.
 
-### 2.4 Host Trip Lifecycle (Start → Board via OTP → Complete)
+### 2.4 Host Trip Lifecycle (Accept/Reject → Start → Board via OTP → Complete)
 When a User offers a ride, they act as the host for that ride:
 
-1. **Start Trip:**
+1. **Accept / Reject Pending Seat Request:**
+   - **Accept:** `POST /users/pooling/offers/:routeId/bookings/:bookingId/accept` → sets `bookingStatus: "confirmed"`, enables `boardingOtp` for the rider, sends push notification.
+   - **Reject:** `POST /users/pooling/offers/:routeId/bookings/:bookingId/reject` (optional body `{ "reason": "..." }`) → sets `bookingStatus: "rejected"`, frees held seats, sends push notification.
+2. **Start Trip:**
    - `POST /users/pooling/offers/:routeId/start`
    - Body (optional): `{ "scheduleId": "sched_1", "travelDate": "2026-12-05" }`
    - Note: Trip can only be started on or after `travelDate` and requires at least 1 confirmed booking.
@@ -167,6 +174,8 @@ When a User offers a ride, they act as the host for that ride:
 | `GET` | `/drivers/pooling/trips` | List grouped pooling trips & passengers |
 | `GET` | `/drivers/pooling/bookings` | List individual pooling bookings |
 | `POST` | `/drivers/pooling/trips/start` | Start trip (`{ routeId, scheduleId, travelDate, vehicleId? }`) |
+| `POST` | `/drivers/pooling/bookings/:id/accept` | Accept pending passenger seat request |
+| `POST` | `/drivers/pooling/bookings/:id/reject` | Decline pending request & free seats (`{ reason? }`) |
 | `POST` | `/drivers/pooling/bookings/:id/board` | Verify rider OTP (`{ otp }`) |
 | `POST` | `/drivers/pooling/trips/complete` | Complete trip (`{ routeId, scheduleId, travelDate, vehicleId? }`) |
 | `GET` | `/drivers/pooling/earnings` | Returns `{ walletBalance: 0, totalEarnings: 0, trips: [] }` (hidden/disabled) |

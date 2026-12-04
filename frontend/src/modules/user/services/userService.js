@@ -141,4 +141,12 @@ export const userService = {
     const response = await api.post(`/users/pooling/offers/${id}/complete`, payload);
     return response;
   },
+  acceptMyOfferedPoolingPassenger: async (id, bookingId) => {
+    const response = await api.post(`/users/pooling/offers/${id}/bookings/${bookingId}/accept`);
+    return response;
+  },
+  rejectMyOfferedPoolingPassenger: async (id, bookingId, reason = '') => {
+    const response = await api.post(`/users/pooling/offers/${id}/bookings/${bookingId}/reject`, { reason });
+    return response;
+  },
 };

@@ -272,6 +272,23 @@ const PoolingHome = () => {
     }
   };
 
+  const handleOfferBookingDecision = async (offerId, bookingId, action) => {
+    try {
+      if (action === 'accept') {
+        await userService.acceptMyOfferedPoolingPassenger(offerId, bookingId);
+        toast.success('Seat request accepted');
+      } else {
+        await userService.rejectMyOfferedPoolingPassenger(offerId, bookingId);
+        toast.success('Seat request declined');
+      }
+      const offersRes = await userService.getMyOfferedPoolingRides();
+      const offersList = offersRes?.data?.data || offersRes?.data || [];
+      setMyOffers(Array.isArray(offersList) ? offersList : []);
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Could not update seat request');
+    }
+  };
+
   const filteredFrom = allSuggestions.origins.filter(loc => 
     loc.toLowerCase().includes(search.from.toLowerCase()) && loc !== search.from
   );
@@ -559,7 +576,7 @@ const PoolingHome = () => {
                         {offer.travelDate || 'Scheduled'} · {sched.departureTime || '--'} · {offer.maxSeatsPerBooking || 1} seats
                       </p>
                       <p className="mt-1 text-[11px] font-semibold text-indigo-600">
-                        Bookings: {Array.isArray(offer.bookings) ? offer.bookings.filter((b) => b.bookingStatus !== 'cancelled').length : 0}
+                        Bookings: {Array.isArray(offer.bookings) ? offer.bookings.filter((b) => !['cancelled', 'rejected'].includes(b.bookingStatus)).length : 0}
                       </p>
                     </div>
                     {isActive ? (
@@ -576,6 +593,38 @@ const PoolingHome = () => {
                       </span>
                     )}
                   </div>
+                  {Array.isArray(offer.bookings) && offer.bookings.length > 0 && (
+                    <div className="mt-3 space-y-2 border-t border-slate-100 pt-3">
+                      {offer.bookings.map((b) => (
+                        <div key={b._id} className="flex items-center justify-between gap-2 rounded-2xl bg-slate-50 px-3 py-2">
+                          <div>
+                            <p className="text-xs font-black text-slate-800">
+                              {b.passengerName} · {b.seatsBooked} seat(s)
+                            </p>
+                            <p className="text-[10px] font-semibold uppercase text-slate-500">{b.bookingStatus}</p>
+                          </div>
+                          {b.bookingStatus === 'pending' && (
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleOfferBookingDecision(offer._id, b._id, 'accept')}
+                                className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[10px] font-black text-white hover:bg-emerald-700"
+                              >
+                                Accept
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleOfferBookingDecision(offer._id, b._id, 'reject')}
+                                className="rounded-lg bg-rose-100 px-2.5 py-1 text-[10px] font-black text-rose-600 hover:bg-rose-200"
+                              >
+                                Reject
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               );
             })}

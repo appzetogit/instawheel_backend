@@ -371,7 +371,7 @@ export const createPoolingOffer = async ({ actorRole, actorId, body = {} }) => {
     maxAdvanceBookingHours: 720,
     boardingBufferMinutes: 15,
     poolingRules: {
-      allowInstantBooking: body.allowInstantBooking !== false,
+      allowInstantBooking: body.allowInstantBooking === true,
       allowLuggage: body.allowLuggage !== false,
       womenOnly: Boolean(body.womenOnly),
       autoAssignNearestPickup: true,
@@ -446,7 +446,7 @@ export const cancelPoolingOffer = async ({ actorRole, actorId, routeId }) => {
 
   const confirmedBookings = await PoolingBooking.find({
     route: route._id,
-    bookingStatus: 'confirmed',
+    bookingStatus: { $in: ['pending', 'confirmed'] },
   }).select('_id').lean();
 
   if (confirmedBookings.length) {
@@ -472,7 +472,7 @@ export const cleanupUserPoolingAssets = async (userId) => {
   if (routeIds.length) {
     const confirmedBookings = await PoolingBooking.find({
       route: { $in: routeIds },
-      bookingStatus: 'confirmed',
+      bookingStatus: { $in: ['pending', 'confirmed'] },
     }).select('_id').lean();
     if (confirmedBookings.length) {
       const bookingIds = confirmedBookings.map((b) => b._id);

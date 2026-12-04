@@ -1,6 +1,14 @@
 import { asyncHandler } from '../../../../utils/asyncHandler.js';
 import { ApiError } from '../../../../utils/ApiError.js';
-import { boardPassenger, completeTrip, driverEarnings, listDriverTrips, startTrip } from '../../services/poolingTripService.js';
+import {
+  acceptPoolingBooking,
+  boardPassenger,
+  completeTrip,
+  driverEarnings,
+  listDriverTrips,
+  rejectPoolingBooking,
+  startTrip,
+} from '../../services/poolingTripService.js';
 import {
   cancelPoolingOffer,
   createPoolingOffer,
@@ -65,6 +73,26 @@ export const boardPoolingPassenger = asyncHandler(async (req, res) => {
   const booking = await PoolingBooking.findOne({ _id: req.params.id, vehicle: { $in: vehicleIds } }).select('vehicle').lean();
   if (!booking) throw new ApiError(404, 'Booking not found');
   return ok(res, await boardPassenger({ vehicleId: String(booking.vehicle), bookingId: req.params.id, otp: req.body?.otp }), 'Rider boarded');
+});
+
+export const acceptPoolingDriverBooking = asyncHandler(async (req, res) => {
+  assertDriverOrPoolingRole(req);
+  const vehicleIds = await resolveDriverPoolingVehicleIds(req.auth);
+  const booking = await PoolingBooking.findOne({ _id: req.params.id, vehicle: { $in: vehicleIds } }).select('vehicle').lean();
+  if (!booking) throw new ApiError(404, 'Booking not found');
+  return ok(res, await acceptPoolingBooking({ vehicleId: String(booking.vehicle), bookingId: req.params.id }), 'Pooling request accepted');
+});
+
+export const rejectPoolingDriverBooking = asyncHandler(async (req, res) => {
+  assertDriverOrPoolingRole(req);
+  const vehicleIds = await resolveDriverPoolingVehicleIds(req.auth);
+  const booking = await PoolingBooking.findOne({ _id: req.params.id, vehicle: { $in: vehicleIds } }).select('vehicle').lean();
+  if (!booking) throw new ApiError(404, 'Booking not found');
+  return ok(
+    res,
+    await rejectPoolingBooking({ vehicleId: String(booking.vehicle), bookingId: req.params.id, reason: req.body?.reason || '' }),
+    'Pooling request declined',
+  );
 });
 
 export const completePoolingDriverTrip = asyncHandler(async (req, res) => {

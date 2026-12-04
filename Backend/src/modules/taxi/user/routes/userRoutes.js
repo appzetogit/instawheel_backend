@@ -85,6 +85,8 @@ import {
   startMyOfferedPoolingTrip,
   boardMyOfferedPoolingPassenger,
   completeMyOfferedPoolingTrip,
+  acceptMyOfferedPoolingPassenger,
+  rejectMyOfferedPoolingPassenger,
   getMyPoolingVehicle,
   registerMyPoolingVehicle,
 } from '../controllers/poolingController.js';
@@ -203,5 +205,7 @@ userRouter.post('/pooling/offers', authenticate(['user']), asyncHandler(offerPoo
 userRouter.get('/pooling/offers', authenticate(['user']), asyncHandler(getMyOfferedPoolingRides));
 userRouter.patch('/pooling/offers/:id/cancel', authenticate(['user']), asyncHandler(cancelMyOfferedPoolingRide));
 userRouter.post('/pooling/offers/:id/start', authenticate(['user']), asyncHandler(startMyOfferedPoolingTrip));
+userRouter.post('/pooling/offers/:id/bookings/:bookingId/accept', authenticate(['user']), asyncHandler(acceptMyOfferedPoolingPassenger));
+userRouter.post('/pooling/offers/:id/bookings/:bookingId/reject', authenticate(['user']), asyncHandler(rejectMyOfferedPoolingPassenger));
 userRouter.post('/pooling/offers/:id/bookings/:bookingId/board', authenticate(['user']), asyncHandler(boardMyOfferedPoolingPassenger));
 userRouter.post('/pooling/offers/:id/complete', authenticate(['user']), asyncHandler(completeMyOfferedPoolingTrip));
