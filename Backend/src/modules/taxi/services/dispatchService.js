@@ -1194,6 +1194,119 @@ export const cancelRideByUser = async ({ rideId, userId }) => {
   return ride;
 };
 
+export const cancelActiveRideByDriver = async ({ rideId, driverId, reason = '' }) => {
+  stopDispatchFlow(rideId, { releaseLease: false });
+
+  const existing = await Ride.findOne({ _id: rideId, driverId });
+  if (!existing) {
+    stopDispatchFlow(rideId);
+    return null;
+  }
+
+  if (existing.status === RIDE_STATUS.COMPLETED || existing.liveStatus === RIDE_LIVE_STATUS.COMPLETED) {
+    stopDispatchFlow(rideId);
+    throw new ApiError(409, 'Completed rides cannot be cancelled');
+  }
+
+  if (existing.status === RIDE_STATUS.CANCELLED || existing.liveStatus === RIDE_LIVE_STATUS.CANCELLED) {
+    stopDispatchFlow(rideId);
+    return existing;
+  }
+
+  if (
+    existing.status === RIDE_STATUS.ONGOING ||
+    existing.liveStatus === RIDE_LIVE_STATUS.STARTED
+  ) {
+    stopDispatchFlow(rideId);
+    throw new ApiError(409, 'This trip has already started and cannot be cancelled');
+  }
+
+  const cleanReason = String(reason || '').trim() || 'Driver cancelled the ride';
+  const cancelUpdate = {
+    status: RIDE_STATUS.CANCELLED,
+    liveStatus: RIDE_LIVE_STATUS.CANCELLED,
+    cancelledBy: 'driver',
+    cancelReason: cleanReason,
+    cancelledAt: new Date(),
+  };
+  if (existing.bookingMode === 'bidding') {
+    cancelUpdate.biddingStatus = 'cancelled';
+  }
+
+  const ride = await Ride.findOneAndUpdate(
+    {
+      _id: rideId,
+      driverId,
+      status: { $nin: [RIDE_STATUS.CANCELLED, RIDE_STATUS.COMPLETED, RIDE_STATUS.ONGOING] },
+      liveStatus: { $nin: [RIDE_LIVE_STATUS.CANCELLED, RIDE_LIVE_STATUS.COMPLETED, RIDE_LIVE_STATUS.STARTED] },
+    },
+    { $set: cancelUpdate },
+    { new: true },
+  );
+
+  if (!ride) {
+    stopDispatchFlow(rideId);
+    return Ride.findOne({ _id: rideId, driverId });
+  }
+
+  await Promise.all([
+    ride.deliveryId
+      ? Delivery.findByIdAndUpdate(ride.deliveryId, {
+        driverId: ride.driverId || null,
+        status: ride.status,
+        liveStatus: ride.liveStatus,
+      })
+      : Promise.resolve(),
+    ride.userId ? User.findByIdAndUpdate(ride.userId, { currentRideId: null }) : Promise.resolve(),
+    Driver.findByIdAndUpdate(driverId, { isOnRide: false }),
+  ]);
+
+  await persistDispatchTrackingProgress({ rideId, reset: true }).catch(() => null);
+
+  if (ride.userId) {
+    emitToRoom(getUserRoom(ride.userId), 'rideCancelled', {
+      rideId: String(ride._id),
+      room: getRideRoom(ride._id),
+      reason: 'Driver cancelled the ride',
+      cancelReason: cleanReason,
+    });
+    sendPushNotificationToEntities({
+      userIds: [String(ride.userId)],
+      title: 'Ride Cancelled',
+      body: 'Your driver cancelled the ride.',
+      data: {
+        type: 'ride_cancelled',
+        rideId: String(ride._id),
+        reason: cleanReason,
+      },
+    }).catch(() => {});
+  }
+
+  emitToRoom(getDriverRoom(driverId), 'rideRequestClosed', {
+    rideId: String(ride._id),
+    reason: 'driver-cancelled',
+    message: 'Ride cancelled.',
+  });
+
+  emitToRoom(getRideRoom(ride._id), 'rideCancelled', {
+    rideId: String(ride._id),
+    room: getRideRoom(ride._id),
+    reason: 'Driver cancelled the ride',
+    cancelReason: cleanReason,
+  });
+
+  emitToRoom(getRideRoom(ride._id), SOCKET_EVENTS.RIDE_STATUS_UPDATED, {
+    rideId: String(ride._id),
+    status: ride.status,
+    liveStatus: ride.liveStatus,
+    cancelledBy: 'driver',
+    cancelReason: cleanReason,
+  });
+
+  stopDispatchFlow(rideId);
+  return ride;
+};
+
 /// A parcel stays cancellable (by rider or driver) from acceptance until the
 /// driver enters the pickup OTP, which moves it to 'started'.
 const isParcelPastPickupOtp = (ride) =>

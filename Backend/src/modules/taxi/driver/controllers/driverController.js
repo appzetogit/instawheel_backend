@@ -54,7 +54,7 @@ import {
   signAccessToken,
 } from "../services/authService.js";
 import { getDriverCancelStatus } from "../../services/driverCancelLimitService.js";
-import { cancelScheduledRideByDriver, emitToDriver } from "../../services/dispatchService.js";
+import { cancelActiveRideByDriver, cancelScheduledRideByDriver, emitToDriver } from "../../services/dispatchService.js";
 import { notifyLateAvailableDriver } from "../../services/dispatchService.js";
 import { findZoneByPickup } from "../services/locationService.js";
 import { listDriverServiceLocations } from "../services/serviceLocationService.js";
@@ -3222,6 +3222,36 @@ export const getDriverScheduledRides = async (req, res) => {
         hasNextPage: safePage * safeLimit < totalCount,
         hasPrevPage: safePage > 1,
       },
+    },
+  });
+};
+
+export const cancelDriverActiveRide = async (req, res) => {
+  const rideId = toCleanString(req.params?.rideId);
+  if (!rideId) {
+    throw new ApiError(400, "Ride id is required");
+  }
+
+  const reason = toCleanString(req.body?.reason || req.body?.cancelReason);
+  const ride = await cancelActiveRideByDriver({
+    rideId,
+    driverId: req.auth.sub,
+    reason,
+  });
+
+  if (!ride) {
+    throw new ApiError(404, "Ride not found for this driver");
+  }
+
+  res.json({
+    success: true,
+    message: "Ride cancelled successfully",
+    data: {
+      rideId: String(ride._id || ""),
+      status: ride.status || RIDE_STATUS.CANCELLED,
+      liveStatus: ride.liveStatus || RIDE_LIVE_STATUS.CANCELLED,
+      cancelledBy: ride.cancelledBy || "driver",
+      cancelReason: ride.cancelReason || reason || "Driver cancelled the ride",
     },
   });
 };
