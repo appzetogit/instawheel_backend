@@ -20,6 +20,7 @@ const TRIP_TONE = {
   scheduled: 'bg-amber-50 text-amber-700',
   started: 'bg-sky-50 text-sky-700',
   completed: 'bg-emerald-50 text-emerald-700',
+  expired: 'bg-slate-200 text-slate-600',
 };
 const PAX_TONE = {
   pending: 'bg-amber-50 text-amber-700',

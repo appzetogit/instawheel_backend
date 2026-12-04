@@ -22,6 +22,7 @@ import { UserWallet } from '../user/models/UserWallet.js';
 import { User } from '../user/models/User.js';
 import { ApiError } from '../../../utils/ApiError.js';
 import { round2, seatCountOf, settleShares } from './poolingFareService.js';
+import { departureAtIst, expirePassedOfferedRoutes } from './poolingOfferService.js';
 
 const istDay = (date = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(date);
 const dayOf = (travelDate) => istDay(new Date(travelDate)).slice(0, 10);
@@ -63,6 +64,8 @@ export const listDriverTrips = async ({ vehicleId, vehicleIds }) => {
       : [];
   if (ids.length === 0) return [];
 
+  await expirePassedOfferedRoutes();
+
   const since = new Date(Date.now() - 45 * 86400000);
   const [vehicles, bookings] = await Promise.all([
     PoolingVehicle.find({ _id: { $in: ids } }).lean(),
@@ -95,6 +98,7 @@ export const listDriverTrips = async ({ vehicleId, vehicleIds }) => {
   const trips = await PoolingTrip.find({ vehicle: { $in: ids }, travelDate: { $in: [...groups.values()].map((g) => g.travelDate) } }).lean();
   const tripByKey = Object.fromEntries(trips.map((t) => [`${t.route}|${t.vehicle}|${t.scheduleId}|${t.travelDate}`, t]));
   const today = istDay();
+  const nowMs = Date.now();
 
   return [...groups.entries()].map(([key, g]) => {
     const trip = tripByKey[key] || null;
@@ -103,7 +107,11 @@ export const listDriverTrips = async ({ vehicleId, vehicleIds }) => {
     const live = g.bookings.filter((b) => ['confirmed', 'boarded'].includes(b.bookingStatus));
     const estimate = trip?.status === 'completed' ? [] : settleShares({ route: g.route, vehicle, bookings: live });
     const estById = Object.fromEntries(estimate.map((e) => [e.bookingId, e]));
-    const status = trip?.status || 'scheduled';
+    let status = trip?.status || 'scheduled';
+    const dep = departureAtIst(g.travelDate, schedule);
+    if (status === 'scheduled' && (g.route.status === 'expired' || (dep && nowMs >= dep.getTime()))) {
+      status = 'expired';
+    }
 
     return {
       key,
@@ -118,6 +126,7 @@ export const listDriverTrips = async ({ vehicleId, vehicleIds }) => {
       arrivalTime: schedule.arrivalTime || '',
       travelDate: g.travelDate,
       status,
+      isExpired: status === 'expired',
       seatsInVehicle: seatCountOf(vehicle),
       seatsBooked: live.reduce((n, b) => n + b.seatsBooked, 0),
       canStart: status === 'scheduled' && live.length > 0 && g.travelDate <= today,
@@ -150,6 +159,11 @@ export const listDriverTrips = async ({ vehicleId, vehicleIds }) => {
 
 export const startTrip = async ({ vehicleId, routeId, scheduleId, travelDate }) => {
   if (travelDate > istDay()) throw new ApiError(400, 'This trip is on a later day');
+  await expirePassedOfferedRoutes();
+  const route = await PoolingRoute.findById(routeId).select('status offeredByRole travelDate schedules').lean();
+  if (route?.status === 'expired') {
+    throw new ApiError(400, 'This pooling trip has expired');
+  }
   const live = await tripBookings({ routeId, vehicleId, scheduleId, travelDate, statuses: ['confirmed', 'boarded'] }).countDocuments();
   if (live === 0) throw new ApiError(400, 'No confirmed bookings on this trip');
   const trip = await PoolingTrip.findOneAndUpdate(

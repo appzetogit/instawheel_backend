@@ -10,7 +10,7 @@ const poolingTripSchema = new mongoose.Schema(
     vehicle: { type: mongoose.Schema.Types.ObjectId, ref: 'TaxiPoolingVehicle', required: true },
     scheduleId: { type: String, required: true },
     travelDate: { type: String, required: true }, // YYYY-MM-DD (IST)
-    status: { type: String, enum: ['scheduled', 'started', 'completed', 'cancelled'], default: 'scheduled' },
+    status: { type: String, enum: ['scheduled', 'started', 'completed', 'cancelled', 'expired'], default: 'scheduled' },
     startedAt: { type: Date, default: null },
     completedAt: { type: Date, default: null },
     settlement: {

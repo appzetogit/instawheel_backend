@@ -212,7 +212,7 @@ const poolingRouteSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['draft', 'active', 'paused'],
+      enum: ['draft', 'active', 'paused', 'expired'],
       default: 'draft',
     },
     active: {

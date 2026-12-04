@@ -21,7 +21,10 @@ import {
 import {
   cancelPoolingOffer,
   createPoolingOffer,
+  expirePassedOfferedRoutes,
   getUserPoolingVehicle,
+  isOfferRouteExpired,
+  istDay,
   listMyPoolingOffers,
   registerUserPoolingVehicle,
 } from '../../services/poolingOfferService.js';
@@ -293,11 +296,14 @@ const withPrimaryVehicleDriver = (route) => {
 
 // ---- endpoints ----------------------------------------------------------------
 export const searchPoolingRoutes = asyncHandler(async (req, res) => {
+  await expirePassedOfferedRoutes();
+
   const escape = (v) => String(v || '').trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const from = escape(req.query.from);
   const to = escape(req.query.to);
   const rawDate = toCleanString(req.query.travelDate || req.query.date);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = istDay();
+  const nowMs = Date.now();
   const filter = { status: 'active', active: { $ne: false } };
   const clauses = [];
   if (from) clauses.push({ originLabel: { $regex: from, $options: 'i' } });
@@ -314,6 +320,7 @@ export const searchPoolingRoutes = asyncHandler(async (req, res) => {
     .populate({ path: 'offeredByUserId', model: User, select: '_id deletedAt active isActive' });
 
   const activeRoutes = routes.filter((r) => {
+    if (isOfferRouteExpired(r, nowMs)) return false;
     if (String(r.offeredByRole || '') !== 'user') return true;
     const u = r.offeredByUserId;
     return Boolean(u && typeof u === 'object' && u._id && !u.deletedAt && u.active !== false && u.isActive !== false);
@@ -323,6 +330,7 @@ export const searchPoolingRoutes = asyncHandler(async (req, res) => {
 });
 
 export const getPoolingRouteDetails = asyncHandler(async (req, res) => {
+  await expirePassedOfferedRoutes();
   const route = await PoolingRoute.findById(req.params.id).populate('assignedVehicleTypeIds');
   if (!route) throw new ApiError(404, 'Route not found');
 
@@ -347,6 +355,16 @@ export const getPoolingRouteDetails = asyncHandler(async (req, res) => {
         return acc;
       }, {});
       tripStatus = Object.fromEntries(trips.map((t) => [`${String(t.vehicle)}:${t.scheduleId}`, t.status]));
+      if (route.status === 'expired' || isOfferRouteExpired(route)) {
+        for (const vId of vehicleIds) {
+          for (const sId of scheduleIds) {
+            const key = `${vId}:${sId}`;
+            if (!tripStatus[key] || tripStatus[key] === 'scheduled') {
+              tripStatus[key] = 'expired';
+            }
+          }
+        }
+      }
     }
   }
 

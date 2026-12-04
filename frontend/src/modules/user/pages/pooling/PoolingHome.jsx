@@ -589,7 +589,7 @@ const PoolingHome = () => {
                       </button>
                     ) : (
                       <span className="rounded-xl bg-slate-100 px-3 py-1.5 text-[10px] font-black uppercase tracking-wider text-slate-500">
-                        Cancelled
+                        {offer.status === 'expired' || offer.tripStatus === 'expired' ? 'Expired' : 'Cancelled'}
                       </span>
                     )}
                   </div>

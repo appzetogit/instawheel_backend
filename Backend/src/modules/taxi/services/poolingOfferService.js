@@ -10,6 +10,80 @@ import { ApiError } from '../../../utils/ApiError.js';
 
 const clean = (v) => String(v || '').trim();
 
+export const istDay = (date = new Date()) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(date);
+
+export const departureAtIst = (travelDate, schedule) => {
+  const day = clean(travelDate);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const [hh = '00', mm = '00'] = String(schedule?.departureTime || '00:00').split(':');
+  const parsed = new Date(`${day}T${hh.padStart(2, '0')}:${mm.padStart(2, '0')}:00+05:30`);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+};
+
+export const isOfferRouteExpired = (route, nowMs = Date.now()) => {
+  if (!route || !['user', 'driver'].includes(String(route.offeredByRole || ''))) return false;
+  if (!route.travelDate) return false;
+  const sched = Array.isArray(route.schedules) ? route.schedules[0] : null;
+  const dep = departureAtIst(route.travelDate, sched);
+  if (!dep) return false;
+  return nowMs >= dep.getTime();
+};
+
+export const expirePassedOfferedRoutes = async () => {
+  const today = istDay();
+  const nowMs = Date.now();
+  const candidates = await PoolingRoute.find({
+    offeredByRole: { $in: ['user', 'driver'] },
+    status: 'active',
+    active: { $ne: false },
+    travelDate: { $ne: '', $lte: today },
+  })
+    .select('_id offeredByRole travelDate schedules assignedVehicleTypeIds')
+    .lean();
+
+  if (!candidates.length) return 0;
+
+  const expiredCandidates = candidates.filter((r) => isOfferRouteExpired(r, nowMs));
+  if (!expiredCandidates.length) return 0;
+
+  const candidateIds = expiredCandidates.map((r) => r._id);
+  const trips = await PoolingTrip.find({ route: { $in: candidateIds } }).select('route status').lean();
+  const runningOrDoneSet = new Set(
+    trips.filter((t) => ['started', 'completed'].includes(t.status)).map((t) => String(t.route)),
+  );
+
+  const toExpireIds = expiredCandidates
+    .filter((r) => !runningOrDoneSet.has(String(r._id)))
+    .map((r) => r._id);
+
+  if (!toExpireIds.length) return 0;
+
+  await PoolingRoute.updateMany(
+    { _id: { $in: toExpireIds }, status: 'active' },
+    { $set: { status: 'expired', active: false } },
+  );
+  await PoolingTrip.updateMany(
+    { route: { $in: toExpireIds }, status: 'scheduled' },
+    { $set: { status: 'expired' } },
+  );
+
+  const pendingBookings = await PoolingBooking.find({
+    route: { $in: toExpireIds },
+    bookingStatus: 'pending',
+  }).select('_id').lean();
+  if (pendingBookings.length) {
+    const pendingIds = pendingBookings.map((b) => b._id);
+    await PoolingBooking.updateMany(
+      { _id: { $in: pendingIds } },
+      { $set: { bookingStatus: 'cancelled', cancelledAt: new Date(), cancelledBy: 'system' } },
+    );
+    await PoolingSeatReservation.deleteMany({ booking: { $in: pendingIds } });
+  }
+
+  return toExpireIds.length;
+};
+
 export const CAPACITY_BY_VEHICLE_TYPE = {
   bike: 1,
   hatchback: 4,
@@ -385,6 +459,8 @@ export const createPoolingOffer = async ({ actorRole, actorId, body = {} }) => {
 };
 
 export const listMyPoolingOffers = async ({ actorRole, actorId }) => {
+  await expirePassedOfferedRoutes();
+
   const filter = actorRole === 'driver'
     ? { offeredByDriverId: actorId }
     : { offeredByUserId: actorId };
@@ -424,12 +500,21 @@ export const listMyPoolingOffers = async ({ actorRole, actorId }) => {
   }
 
   const tripByRoute = Object.fromEntries(trips.map((t) => [String(t.route), t.status]));
+  const nowMs = Date.now();
 
-  return routes.map((r) => ({
-    ...r,
-    tripStatus: tripByRoute[String(r._id)] || 'scheduled',
-    bookings: bookingsByRoute[String(r._id)] || [],
-  }));
+  return routes.map((r) => {
+    const rawTripStatus = tripByRoute[String(r._id)] || 'scheduled';
+    const tripStatus =
+      rawTripStatus === 'scheduled' && (r.status === 'expired' || isOfferRouteExpired(r, nowMs))
+        ? 'expired'
+        : rawTripStatus;
+    return {
+      ...r,
+      tripStatus,
+      isExpired: tripStatus === 'expired' || r.status === 'expired',
+      bookings: bookingsByRoute[String(r._id)] || [],
+    };
+  });
 };
 
 export const cancelPoolingOffer = async ({ actorRole, actorId, routeId }) => {
