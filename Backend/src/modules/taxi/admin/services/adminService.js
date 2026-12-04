@@ -10,6 +10,7 @@ import { UserWallet } from '../../user/models/UserWallet.js';
 import { WalletTransaction } from '../../driver/models/WalletTransaction.js';
 import { AdminBusinessSetting } from '../models/AdminBusinessSetting.js';
 import { AdminAppSetting } from '../models/AdminAppSetting.js';
+import { cleanupUserPoolingAssets } from '../../services/poolingOfferService.js';
 // AppModule import removed
 import { createDefaultBusinessSettings } from '../data/defaultBusinessSettings.js';
 import { createDefaultAppSettings } from '../data/defaultAppSettings.js';
@@ -4333,6 +4334,7 @@ export const deleteUser = async (id) => {
   if (!user) {
     throw new ApiError(404, 'User not found');
   }
+  await cleanupUserPoolingAssets(id);
   return true;
 };
 
@@ -4387,6 +4389,7 @@ export const permanentlyDeleteDeletedUser = async (id) => {
   if (!deleted) {
     throw new ApiError(404, 'Deleted user not found');
   }
+  await cleanupUserPoolingAssets(id);
   return true;
 };
 
@@ -4444,6 +4447,7 @@ export const approveUserDeletionRequest = async (id, adminId) => {
   );
 
   if (!user) throw new ApiError(404, 'Pending user deletion request not found');
+  await cleanupUserPoolingAssets(user._id);
   notifyUserAccountDeleted(user._id);
   return serializeUser(user.toObject());
 };
@@ -12735,12 +12739,22 @@ export const getGeneralSettings = async (category) => {
     };
   }
 
+  const stored = await getProjectedSettingsSection(
+    AdminBusinessSetting,
+    createDefaultBusinessSettings,
+    businessKey,
+  );
+  if (businessKey === 'driver_subscription') {
+    return {
+      settings: {
+        ...(createDefaultBusinessSettings().driver_subscription || {}),
+        ...(stored || {}),
+      },
+    };
+  }
+
   return {
-    settings: await getProjectedSettingsSection(
-      AdminBusinessSetting,
-      createDefaultBusinessSettings,
-      businessKey,
-    ),
+    settings: stored,
   };
 };
 

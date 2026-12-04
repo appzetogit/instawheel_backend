@@ -2,6 +2,7 @@ import { PoolingVehicle } from '../models/PoolingVehicle.js';
 import { PoolingBooking } from '../models/PoolingBooking.js';
 import { PoolingRoute } from '../models/PoolingRoute.js';
 import { PoolingSeatReservation } from '../models/PoolingSeatReservation.js';
+import { User } from '../../user/models/User.js';
 import { ApiError } from '../../../../utils/ApiError.js';
 import { asyncHandler } from '../../../../utils/asyncHandler.js';
 import { uploadDataUrl } from '../../../../utils/fileUpload.js';
@@ -121,8 +122,34 @@ export const getPoolingVehicles = asyncHandler(async (req, res) => {
     ];
   }
 
-  const vehicles = await PoolingVehicle.find(query).sort({ createdAt: -1 });
-  return ok(res, vehicles.map(serializePoolingVehicle), 'Pooling vehicles fetched successfully');
+  const vehicles = await PoolingVehicle.find(query)
+    .populate({ path: 'offeredByUserId', model: User, select: '_id deletedAt active isActive' })
+    .sort({ createdAt: -1 });
+
+  const orphanedIds = [];
+  const visibleVehicles = vehicles.filter((v) => {
+    const rawUserRef = v.get ? v.get('offeredByUserId', null, { getters: false }) : v.offeredByUserId;
+    if (!rawUserRef) return true;
+    const u = v.offeredByUserId;
+    const isDeleted = !u || typeof u !== 'object' || !u._id || Boolean(u.deletedAt) || u.active === false || u.isActive === false;
+    if (isDeleted) {
+      orphanedIds.push(v._id);
+      return false;
+    }
+    return true;
+  });
+
+  if (orphanedIds.length) {
+    PoolingVehicle.deleteMany({ _id: { $in: orphanedIds } }).catch(() => {});
+  }
+
+  return ok(res, visibleVehicles.map((v) => {
+    const serialized = serializePoolingVehicle(v);
+    if (serialized.offeredByUserId && typeof serialized.offeredByUserId === 'object') {
+      serialized.offeredByUserId = String(serialized.offeredByUserId._id);
+    }
+    return serialized;
+  }), 'Pooling vehicles fetched successfully');
 });
 
 export const createPoolingVehicle = asyncHandler(async (req, res) => {

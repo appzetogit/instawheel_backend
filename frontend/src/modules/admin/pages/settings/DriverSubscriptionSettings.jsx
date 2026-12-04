@@ -292,7 +292,10 @@ const DriverSubscriptionSettings = () => {
   const save = async () => {
     try {
       setSaving(true);
-      await api.patch('/admin/general-settings/driver-subscription', { settings });
+      const res = await api.patch('/admin/general-settings/driver-subscription', { settings });
+      if (res.data?.settings && Object.keys(res.data.settings).length > 0) {
+        setSettings(res.data.settings);
+      }
       toast.success('Subscription settings saved');
     } catch (error) {
       console.error(error);

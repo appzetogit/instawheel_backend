@@ -460,3 +460,39 @@ export const cancelPoolingOffer = async ({ actorRole, actorId, routeId }) => {
 
   return { routeId: String(route._id), status: 'cancelled' };
 };
+
+export const cleanupUserPoolingAssets = async (userId) => {
+  if (!userId) return;
+  const userVehicles = await PoolingVehicle.find({ offeredByUserId: userId }).select('_id').lean();
+  const vehicleIds = userVehicles.map((v) => v._id);
+
+  const userRoutes = await PoolingRoute.find({ offeredByUserId: userId }).select('_id').lean();
+  const routeIds = userRoutes.map((r) => r._id);
+
+  if (routeIds.length) {
+    const confirmedBookings = await PoolingBooking.find({
+      route: { $in: routeIds },
+      bookingStatus: 'confirmed',
+    }).select('_id').lean();
+    if (confirmedBookings.length) {
+      const bookingIds = confirmedBookings.map((b) => b._id);
+      await PoolingBooking.updateMany(
+        { _id: { $in: bookingIds } },
+        { $set: { bookingStatus: 'cancelled', cancelledAt: new Date(), cancelledBy: 'system' } },
+      );
+      await PoolingSeatReservation.deleteMany({ booking: { $in: bookingIds } });
+    }
+    await PoolingRoute.updateMany(
+      { _id: { $in: routeIds } },
+      { $set: { status: 'paused', active: false } },
+    );
+  }
+
+  if (vehicleIds.length) {
+    await PoolingRoute.updateMany(
+      { assignedVehicleTypeIds: { $in: vehicleIds } },
+      { $pull: { assignedVehicleTypeIds: { $in: vehicleIds } } },
+    );
+    await PoolingVehicle.deleteMany({ _id: { $in: vehicleIds } });
+  }
+};

@@ -4,6 +4,7 @@ import { PoolingVehicle } from '../../admin/models/PoolingVehicle.js';
 import { PoolingBooking } from '../../admin/models/PoolingBooking.js';
 import { PoolingSeatReservation } from '../../admin/models/PoolingSeatReservation.js';
 import { PoolingTrip } from '../../admin/models/PoolingTrip.js';
+import { User } from '../models/User.js';
 import { UserWallet } from '../models/UserWallet.js';
 import { asyncHandler } from '../../../../utils/asyncHandler.js';
 import { ApiError } from '../../../../utils/ApiError.js';
@@ -304,8 +305,17 @@ export const searchPoolingRoutes = asyncHandler(async (req, res) => {
   }
   if (clauses.length) filter.$and = clauses;
 
-  const routes = await PoolingRoute.find(filter).populate('assignedVehicleTypeIds');
-  return ok(res, routes.map(withPrimaryVehicleDriver), 'Routes fetched successfully');
+  const routes = await PoolingRoute.find(filter)
+    .populate('assignedVehicleTypeIds')
+    .populate({ path: 'offeredByUserId', model: User, select: '_id deletedAt active isActive' });
+
+  const activeRoutes = routes.filter((r) => {
+    if (String(r.offeredByRole || '') !== 'user') return true;
+    const u = r.offeredByUserId;
+    return Boolean(u && typeof u === 'object' && u._id && !u.deletedAt && u.active !== false && u.isActive !== false);
+  });
+
+  return ok(res, activeRoutes.map(withPrimaryVehicleDriver), 'Routes fetched successfully');
 });
 
 export const getPoolingRouteDetails = asyncHandler(async (req, res) => {
