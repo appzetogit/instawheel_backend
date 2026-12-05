@@ -73,6 +73,7 @@ import {
   searchPoolingRoutes,
   getPoolingRouteDetails,
   createPoolingBookingOrder,
+  createPoolingRequestChargeOrder,
   verifyPoolingBookingPayment,
   createPoolingBooking,
   getMyPoolingBookings,
@@ -193,6 +194,7 @@ userRouter.get('/wallet/phonepe/status/:merchantTransactionId', authenticate(['u
 userRouter.get('/pooling/search', authenticate(['user']), asyncHandler(searchPoolingRoutes));
 userRouter.get('/pooling/routes/:id', authenticate(['user']), asyncHandler(getPoolingRouteDetails));
 userRouter.post('/pooling/bookings/order', authenticate(['user']), paymentOrderRateLimit, asyncHandler(createPoolingBookingOrder));
+userRouter.post('/pooling/bookings/request-charge/order', authenticate(['user']), paymentOrderRateLimit, asyncHandler(createPoolingRequestChargeOrder));
 userRouter.post('/pooling/bookings/verify', authenticate(['user']), paymentOrderRateLimit, asyncHandler(verifyPoolingBookingPayment));
 userRouter.post('/pooling/bookings', authenticate(['user']), asyncHandler(createPoolingBooking));
 userRouter.get('/pooling/bookings', authenticate(['user']), asyncHandler(getMyPoolingBookings));
