@@ -1,5 +1,5 @@
 import { DriverSubscription } from '../models/DriverSubscription.js';
-import { getActiveDriverSubscription } from './driverSubscriptionService.js';
+import { getActiveDriverSubscription, isSubscriptionEnabled, resolveDriverSubscriptionSettings } from './driverSubscriptionService.js';
 import { syncDriverWalletBlockedFlag } from './walletService.js';
 import { sendPushNotificationToEntities } from '../../services/pushNotificationService.js';
 
@@ -22,6 +22,8 @@ let sweepTimer = null;
  */
 export const sweepExpiredDriverSubscriptions = async () => {
   const now = new Date();
+  // Passes still run to their end after the admin turns the pass off; the notice then says commission applies.
+  const passOffered = isSubscriptionEnabled(await resolveDriverSubscriptionSettings());
 
   const expired = await DriverSubscription.find({
     status: 'active',
@@ -51,7 +53,9 @@ export const sweepExpiredDriverSubscriptions = async () => {
       await sendPushNotificationToEntities({
         driverIds: [String(row.driverId)],
         title: wasTrial ? 'Your free trial has ended' : 'Your subscription has ended',
-        body: 'Activate your Daily Subscription to keep receiving ride requests.',
+        body: passOffered
+          ? 'Activate your Daily Subscription to keep receiving ride requests.'
+          : 'Your plan has ended. Trips are now charged on commission.',
         data: { type: 'subscription_expired', ...(wasTrial ? { trial: 'true' } : {}) },
       });
     } catch (error) {
