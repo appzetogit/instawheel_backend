@@ -138,6 +138,15 @@ const poolingBookingSchema = new mongoose.Schema(
     otp: {
       type: String,
     },
+    // Flat charge the rider paid online before this request was created (admin setting). Admin's own money.
+    requestCharge: {
+      amount: { type: Number, default: 0, min: 0 },
+      orderId: { type: String, default: '' },
+      paymentId: { type: String, default: '' },
+      signature: { type: String, default: '' },
+      status: { type: String, default: '' },
+      paidAt: { type: Date, default: null },
+    },
     payment: {
       provider: {
         type: String,
@@ -178,6 +187,7 @@ poolingBookingSchema.index({ route: 1 });
 poolingBookingSchema.index({ travelDate: 1 });
 poolingBookingSchema.index({ 'payment.orderId': 1 });
 poolingBookingSchema.index({ 'payment.paymentId': 1 });
+poolingBookingSchema.index({ 'requestCharge.paymentId': 1 });
 
 export const PoolingBooking =
   mongoose.models.TaxiPoolingBooking ||

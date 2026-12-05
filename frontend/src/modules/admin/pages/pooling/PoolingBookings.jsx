@@ -12,10 +12,16 @@ import {
   Car,
   Eye,
   RefreshCcw,
-  Filter
+  Filter,
+  Save
 } from 'lucide-react';
 import { adminService } from '../../services/adminService';
 import toast from 'react-hot-toast';
+import api from '../../../../shared/api/axiosInstance';
+
+const isOn = (value) => ['1', 'true', 'yes', 'on'].includes(String(value ?? '0').trim().toLowerCase());
+const rupees = (value) => `₹${(Math.round((Number(value) || 0) * 100) / 100).toLocaleString('en-IN')}`;
+const chargePaid = (booking) => booking.requestCharge?.status === 'paid' ? Number(booking.requestCharge.amount || 0) : 0;
 
 const PoolingBookings = () => {
   const [bookings, setBookings] = useState([]);
@@ -24,6 +30,37 @@ const PoolingBookings = () => {
   const [statusFilter, setStatusFilter] = useState('all');
   const [paymentFilter, setPaymentFilter] = useState('all');
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [charge, setCharge] = useState({ enabled: false, amount: '' });
+  const [savingCharge, setSavingCharge] = useState(false);
+
+  const loadCharge = async () => {
+    try {
+      const res = await api.get('/admin/general-settings/wallet');
+      const settings = res.data?.settings || res.settings || {};
+      setCharge({ enabled: isOn(settings.pooling_request_charge_enabled), amount: settings.pooling_request_charge_amount ?? '0' });
+    } catch (error) {
+      toast.error('Failed to load request charge setting');
+    }
+  };
+
+  const saveCharge = async () => {
+    const amount = Number(charge.amount);
+    if (charge.enabled && !(amount > 0)) {
+      toast.error('Enter an amount above 0, or switch the charge off');
+      return;
+    }
+    try {
+      setSavingCharge(true);
+      await api.patch('/admin/general-settings/wallet', {
+        settings: { pooling_request_charge_enabled: charge.enabled ? '1' : '0', pooling_request_charge_amount: String(Math.max(0, amount || 0)) },
+      });
+      toast.success('Request charge saved');
+    } catch (error) {
+      toast.error('Failed to save request charge');
+    } finally {
+      setSavingCharge(false);
+    }
+  };
 
   const loadBookings = async (showToast = false) => {
     if (showToast) setIsRefreshing(true);
@@ -43,6 +80,7 @@ const PoolingBookings = () => {
 
   useEffect(() => {
     loadBookings();
+    loadCharge();
   }, []);
 
   const handleStatusChange = async (id, status) => {
@@ -74,6 +112,17 @@ const PoolingBookings = () => {
       return matchSearch && matchStatus && matchPayment;
     });
   }, [bookings, searchTerm, statusFilter, paymentFilter]);
+
+  // Request charges collected online from riders: admin's own money, counted from the bookings shown.
+  const chargeStats = useMemo(() => {
+    const today = new Date().toDateString();
+    const paid = filteredBookings.filter((b) => chargePaid(b) > 0);
+    return {
+      total: paid.reduce((sum, b) => sum + chargePaid(b), 0),
+      count: paid.length,
+      today: paid.filter((b) => new Date(b.requestCharge.paidAt || b.createdAt).toDateString() === today).reduce((sum, b) => sum + chargePaid(b), 0),
+    };
+  }, [filteredBookings]);
 
   const getStatusStyle = (status) => {
     switch (status) {
@@ -111,6 +160,58 @@ const PoolingBookings = () => {
               Refresh Data
             </button>
           </div>
+        </div>
+      </div>
+
+      {/* Request charge: rider pays this online before a seat request is created */}
+      <div className="mb-4 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <p className="text-sm font-black text-slate-900">Request charge</p>
+            <p className="text-[11px] font-medium text-slate-500">When on, a rider must pay this amount online before each pooling seat request is created. It is yours: it is not shared with the host.</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setCharge((prev) => ({ ...prev, enabled: !prev.enabled }))}
+              className={`relative flex h-6 w-11 items-center rounded-full p-0.5 transition-colors ${charge.enabled ? 'bg-yellow-400' : 'bg-slate-300'}`}
+              aria-pressed={charge.enabled}
+              title={charge.enabled ? 'On' : 'Off'}
+            >
+              <span className={`h-5 w-5 rounded-full bg-white shadow transition-transform ${charge.enabled ? 'translate-x-5' : 'translate-x-0'}`} />
+            </button>
+            <div className="flex items-center rounded-xl border border-slate-200 bg-slate-50 px-2">
+              <IndianRupee size={12} className="text-slate-400" />
+              <input
+                type="number"
+                min="0"
+                value={charge.amount}
+                onChange={(e) => setCharge((prev) => ({ ...prev, amount: e.target.value }))}
+                placeholder="Amount per request"
+                className="w-32 bg-transparent px-1.5 py-1.5 text-xs font-bold text-slate-900 outline-none"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={saveCharge}
+              disabled={savingCharge}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-yellow-400 px-3 py-1.5 text-xs font-bold text-slate-900 shadow-sm transition hover:bg-yellow-500 disabled:opacity-70"
+            >
+              <Save size={13} /> {savingCharge ? 'Saving...' : 'Save'}
+            </button>
+          </div>
+        </div>
+        <div className="mt-3 grid grid-cols-3 gap-2">
+          {[
+            ['Collected', rupees(chargeStats.total)],
+            ['Today', rupees(chargeStats.today)],
+            ['Paid requests', chargeStats.count],
+          ].map(([label, value]) => (
+            <div key={label} className="rounded-xl bg-slate-50 px-3 py-2">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{label}</p>
+              <p className="text-base font-black text-slate-900">{value}</p>
+            </div>
+          ))}
         </div>
       </div>
 
@@ -167,6 +268,7 @@ const PoolingBookings = () => {
                 <th className="px-3 py-2 !normal-case !tracking-normal !text-xs !font-bold">Route & Journey</th>
                 <th className="px-3 py-2 !normal-case !tracking-normal !text-xs !font-bold">Date & Details</th>
                 {/* HIDDEN (pooling payment): <th className="px-3 py-2 !normal-case !tracking-normal !text-xs !font-bold">Fare & Payment</th> */}
+                <th className="px-3 py-2 !normal-case !tracking-normal !text-xs !font-bold">Request charge</th>
                 <th className="px-3 py-2 !normal-case !tracking-normal !text-xs !font-bold">Status</th>
                 <th className="px-3 py-2 text-right !normal-case !tracking-normal !text-xs !font-bold">Actions</th>
               </tr>
@@ -174,13 +276,13 @@ const PoolingBookings = () => {
             <tbody className="divide-y divide-slate-100 text-xs">
               {loading ? (
                 <tr>
-                  <td colSpan="7" className="px-4 py-12 text-center">
+                  <td colSpan="8" className="px-4 py-12 text-center">
                     <div className="inline-block h-8 w-8 animate-spin rounded-full border-4 border-slate-900 border-t-transparent"></div>
                   </td>
                 </tr>
               ) : filteredBookings.length === 0 ? (
                 <tr>
-                  <td colSpan="7" className="px-4 py-20 text-center">
+                  <td colSpan="8" className="px-4 py-20 text-center">
                     <div className="mb-4 inline-flex h-16 w-16 items-center justify-center rounded-full bg-slate-50 text-slate-300">
                       <CalendarDays size={32} strokeWidth={1.5} />
                     </div>
@@ -255,6 +357,17 @@ const PoolingBookings = () => {
                       </div>
                     </td>
                     */}
+                    <td className="px-3 py-2">
+                      {chargePaid(booking) > 0 ? (
+                        <div className="flex flex-col gap-0.5">
+                          <span className="font-black text-slate-900">{rupees(chargePaid(booking))}</span>
+                          <span className="w-fit rounded bg-emerald-50 px-1.5 py-0.5 text-[8px] font-black uppercase tracking-wide text-emerald-600">Paid online</span>
+                          <span className="text-[9px] font-semibold text-slate-400">{booking.requestCharge.paymentId}</span>
+                        </div>
+                      ) : (
+                        <span className="text-[10px] font-bold text-slate-400">-</span>
+                      )}
+                    </td>
                     <td className="px-3 py-2">
                       <span className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[9px] font-black uppercase tracking-wide ${getStatusStyle(booking.bookingStatus)}`}>
                         {booking.bookingStatus}

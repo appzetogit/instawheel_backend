@@ -15,6 +15,9 @@ export const createDefaultAppSettings = () => ({
     joining_bonus_for_user: '50',
     // Driver joining bonus, paid once when an admin approves a driver. Off until
     // an admin switches it on and sets amounts (Settings > Wallet).
+    // Car pooling: a flat online charge a rider pays before a seat request is created (Admin > Pooling > Bookings).
+    pooling_request_charge_enabled: '0',
+    pooling_request_charge_amount: '0',
     enable_joining_bonus_for_driver: '0',
     joining_bonus_for_bike_driver: '0',
     joining_bonus_for_auto_driver: '0',
