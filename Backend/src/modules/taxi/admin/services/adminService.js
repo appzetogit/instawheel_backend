@@ -12779,6 +12779,7 @@ export const updateGeneralSettings = async (category, payload) => {
     appSettings[key] = { ...(appSettings[key] || {}), ...newValues };
     appSettings.markModified(key);
     await appSettings.save();
+    await invalidateCachedValue(`cache:settings:${category}`);
     return { settings: appSettings[key] };
   }
 
