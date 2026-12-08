@@ -1,3 +1,4 @@
+import { parseBookingFor, serializeBookingFor, withTraveller } from './bookingForService.js';
 import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import { ApiError } from '../../../utils/ApiError.js';
@@ -1139,7 +1140,9 @@ export const createRideRecord = async ({
   surgeMultiplier,
   tollAmount,
   extraDayAmount,
+  bookingFor,
 }) => {
+  const traveller = parseBookingFor(bookingFor);
   const user = await User.findById(userId);
 
   if (!user) {
@@ -1515,6 +1518,7 @@ export const createRideRecord = async ({
       surge: rideSurge,
       ...(rideTollCharges ? { tollCharges: rideTollCharges } : {}),
       ...(rideExtraDays ? { extraDays: rideExtraDays } : {}),
+      ...(traveller ? { bookingFor: traveller } : {}),
       trip_category: tripCategory,
       parcel: normalizeParcelPayload(parcel),
       intercity: normalizeIntercityPayload(intercity),
@@ -1581,6 +1585,7 @@ export const createRideRecord = async ({
             surge: rideSurge,
             ...(rideTollCharges ? { tollCharges: rideTollCharges } : {}),
             ...(rideExtraDays ? { extraDays: rideExtraDays } : {}),
+            ...(traveller ? { bookingFor: traveller } : {}),
             trip_category: tripCategory,
             parcel: normalizeParcelPayload(parcel),
             intercity: normalizeIntercityPayload(intercity),
@@ -1805,7 +1810,8 @@ export const serializeRideRealtime = (ride) => ({
         updatedAt: ride.lastDriverLocation.updatedAt,
       }
     : null,
-  user: ride.userId,
+  user: withTraveller(ride, ride.userId),
+  bookingFor: serializeBookingFor(ride),
   driver: ride.driverId,
   messages: (ride.messages || []).slice(-30).map((message) => ({
     id: String(message._id),
@@ -1966,6 +1972,7 @@ export const listRideHistoryForIdentity = async ({ role, entityId, limit = 50, p
     liveStatus: ride.liveStatus,
     fare: ride.fare,
     extraDays: serializeExtraDays(ride),
+    bookingFor: serializeBookingFor(ride),
     baseFare: Number(ride.baseFare || ride.fare || 0),
     bookingMode: ride.bookingMode || 'normal',
     biddingStatus: ride.biddingStatus || 'none',

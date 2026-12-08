@@ -1,3 +1,4 @@
+import BookForOther, { SELF, readBookingFor } from '../../components/BookForOther';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -1146,6 +1147,8 @@ const SelectVehicle = () => {
     location.state?.scheduledAt ? String(location.state.scheduledAt).slice(0, 16) : getMinScheduledDateTime()
   ));
   const [scheduleError, setScheduleError] = useState('');
+  const [traveller, setTraveller] = useState(SELF);
+  const [travellerError, setTravellerError] = useState('');
   const [bidStepCount, setBidStepCount] = useState(2);
   const [isLoadingVehicles, setIsLoadingVehicles] = useState(true);
   const [isLoadingDrivers, setIsLoadingDrivers] = useState(false);
@@ -2064,12 +2067,19 @@ const SelectVehicle = () => {
         scheduledAt: rideMode === 'schedule' ? new Date(scheduledAt).toISOString() : null,
         allowedPaymentMethods,
         searchNonce: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        bookingFor: readBookingFor(traveller).bookingFor,
       },
     });
   };
 
   const handleBook = () => {
     if (!selectedVehicle) {
+      return;
+    }
+
+    const checked = readBookingFor(traveller);
+    setTravellerError(checked.error || '');
+    if (checked.error) {
       return;
     }
 
@@ -2433,6 +2443,8 @@ const SelectVehicle = () => {
               )}
             </div>
           )}
+
+          <BookForOther value={traveller} onChange={setTraveller} error={travellerError} />
 
           <motion.button
             whileHover={canProceed ? { scale: 1.01 } : {}}

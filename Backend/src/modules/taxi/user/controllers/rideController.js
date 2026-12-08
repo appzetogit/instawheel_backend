@@ -1,3 +1,4 @@
+import { serializeBookingFor, withTraveller } from '../../services/bookingForService.js';
 import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import { ApiError } from '../../../../utils/ApiError.js';
@@ -304,7 +305,7 @@ const razorpayRequest = async ({ method, path, body, keyId, keySecret }) => {
 };
 
 export const createRide = async (req, res) => {
-  const { pickup, drop, pickupAddress, dropAddress, fare, estimatedDistanceMeters, estimatedDurationMinutes, vehicleTypeId, vehicleTypeIds, vehicleIconType, vehicleIconUrl, paymentMethod, serviceType, intercity, promo_code, zone_id, service_location_id, transport_type, scheduledAt, bookingMode, userMaxBidFare, bidStepAmount, platformFee, surgeMultiplier, tollAmount, extraDayAmount } =
+  const { pickup, drop, pickupAddress, dropAddress, fare, estimatedDistanceMeters, estimatedDurationMinutes, vehicleTypeId, vehicleTypeIds, vehicleIconType, vehicleIconUrl, paymentMethod, serviceType, intercity, promo_code, zone_id, service_location_id, transport_type, scheduledAt, bookingMode, userMaxBidFare, bidStepAmount, platformFee, surgeMultiplier, tollAmount, extraDayAmount, bookingFor } =
     req.body;
 
   if (!pickup || !drop) {
@@ -344,6 +345,7 @@ export const createRide = async (req, res) => {
     surgeMultiplier,
     tollAmount,
     extraDayAmount,
+    bookingFor,
   });
 
   await startDispatchFlow(ride);
@@ -371,6 +373,8 @@ export const getRideById = async (req, res) => {
   // Same extraDays shape as every other ride payload (adds fareDueAtEnd, drops internals).
   const data = typeof ride.toJSON === 'function' ? ride.toJSON() : { ...ride };
   data.extraDays = serializeExtraDays(ride);
+  data.bookingFor = serializeBookingFor(ride);
+  if (req.auth.role === 'driver' && data.userId) data.userId = withTraveller(ride, data.userId);
 
   res.json({
     success: true,

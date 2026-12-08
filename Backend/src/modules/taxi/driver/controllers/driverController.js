@@ -115,6 +115,8 @@ import {
   buildDriverTodaySummaryFromDocument,
   syncDriverTodaySummaryDocument,
 } from "../services/driverTodaySummaryService.js";
+import { getDailyLimitMs, onlineHoursStatus, startSession, stopSession } from "../services/dailyOnlineService.js";
+import { serializeBookingFor, withTraveller } from "../../services/bookingForService.js";
 import {
   buildPaymentRequestContext,
   logPaymentDiagnostic,
@@ -2697,11 +2699,12 @@ const serializeDriverScheduledRide = (ride = {}, currentDriverId = "") => ({
     : [],
   serviceLocationId: ride.service_location_id ? String(ride.service_location_id) : null,
   transportType: ride.transport_type || "taxi",
+  bookingFor: serializeBookingFor(ride),
   user: ride.userId
     ? {
         id: String(ride.userId._id || ""),
-        name: ride.userId.name || "Customer",
-        phone: ride.userId.phone || "",
+        name: withTraveller(ride, ride.userId).name || "Customer",
+        phone: withTraveller(ride, ride.userId).phone || "",
         countryCode: ride.userId.countryCode || "",
       }
     : null,
@@ -2809,6 +2812,13 @@ export const goOnline = async (req, res) => {
     throw new ApiError(404, "Driver not found");
   }
 
+  const now = new Date();
+  const dailyLimitMs = await getDailyLimitMs();
+  const hoursNow = onlineHoursStatus(existingDriver.dailyOnline, now, dailyLimitMs);
+  if (hoursNow.limited && !hoursNow.canGoOnline) {
+    throw new ApiError(403, "You have used your online hours for today. You can go online again after 12 AM.", { onlineHours: hoursNow });
+  }
+
   const todayKey = new Date().toISOString().slice(0, 10);
   const hasTodaySelfie =
     String(existingDriver.onlineSelfie?.forDate || "") === todayKey &&
@@ -2843,6 +2853,7 @@ export const goOnline = async (req, res) => {
     req.auth.sub,
     {
       isOnline: true,
+      dailyOnline: startSession(existingDriver.dailyOnline, now),
       zoneId: zone?._id || null,
       ...(existingDriver.owner_id ? { 'wallet.isBlocked': false } : {}),
       location: toPoint(coordinates, "location"),
@@ -2869,6 +2880,7 @@ export const goOnline = async (req, res) => {
       ...driver.toObject(),
       vehicleIconUrl,
       onlineSelfie: driver.onlineSelfie || {},
+      onlineHours: onlineHoursStatus(driver.dailyOnline, new Date(), dailyLimitMs),
     },
   });
 
@@ -3011,6 +3023,7 @@ export const getCurrentDriver = async (req, res) => {
       isOnline: driver.isOnline,
       isOnRide: driver.isOnRide,
       onlineSelfie: driver.onlineSelfie || {},
+      onlineHours: onlineHoursStatus(driver.dailyOnline, new Date(), await getDailyLimitMs()),
       location: driver.location,
       zoneId: driver.zoneId?._id || driver.zoneId || null,
       zone: driver.zoneId
@@ -10440,12 +10453,14 @@ export const goOffline = async (req, res) => {
     new Date(),
   );
   const finalizedTodaySummary = buildDriverTodaySummaryFromDocument(existingDriver);
+  const dailyLimitMs = await getDailyLimitMs();
 
   const driver = await Driver.findByIdAndUpdate(
     req.auth.sub,
     {
       isOnline: false,
       socketId: null,
+      dailyOnline: stopSession(existingDriver.dailyOnline, new Date(), dailyLimitMs),
       incentiveTracking: {
         ...finalizedTracking,
         currentOnlineStartedAt: null,
@@ -10462,7 +10477,7 @@ export const goOffline = async (req, res) => {
 
   res.json({
     success: true,
-    data: driver,
+    data: { ...driver.toObject(), onlineHours: onlineHoursStatus(driver.dailyOnline, new Date(), dailyLimitMs) },
   });
 };
 

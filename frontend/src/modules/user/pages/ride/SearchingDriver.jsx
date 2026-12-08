@@ -680,6 +680,7 @@ const SearchingDriver = () => {
           userMaxBidFare: routeState.userMaxBidFare || routeState.fare || routeState.vehicle?.price || 22,
           bidStepAmount: routeState.bidStepAmount || 10,
           scheduledAt: routeState.scheduledAt || null,
+          bookingFor: routeState.bookingFor || undefined,
         };
 
         console.log('--- TEMPORARY DEBUG LOG ---');

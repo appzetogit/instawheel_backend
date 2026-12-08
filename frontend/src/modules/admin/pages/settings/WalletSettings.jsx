@@ -11,6 +11,12 @@ import api from '../../../../shared/api/axiosInstance';
 
 const AMOUNT_FIELDS = [
   {
+    name: 'driver_daily_online_hours',
+    label: 'Driver online hours per day',
+    help: 'A driver can be online this many hours per day; unused hours end at 12 AM. 0 = no limit.',
+    placeholder: '12',
+  },
+  {
     name: 'joining_bonus_for_bike_driver',
     label: 'Joining bonus: bike driver (Rs)',
     help: 'Credited once to the wallet of a bike driver when you approve them. Only paid while "Driver joining bonus" below is on. 0 = nothing.',

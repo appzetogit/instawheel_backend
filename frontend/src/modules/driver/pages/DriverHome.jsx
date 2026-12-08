@@ -1365,6 +1365,10 @@ const DriverHome = () => {
                     ? 'You are online. Matching rides from your selected route area.'
                     : 'You are online. Waiting for nearby bookings.',
             );
+            if (driver?.onlineHours?.limited) {
+                const left = driver.onlineHours.remainingSeconds;
+                setStatusMessage(`You are online. ${Math.floor(left / 3600)}h ${Math.floor((left % 3600) / 60)}m of online time left today.`);
+            }
             refreshTodaySummary().catch(() => {});
         } catch (error) {
             console.error('[driver-home] goOnline failed', error);
@@ -1890,6 +1894,14 @@ const DriverHome = () => {
             };
 
             socketService.on('rideRequest', onRideRequest);
+            socketService.off('driver:auto-offline');
+            socketService.on('driver:auto-offline', (payload) => {
+                setIsOnline(false);
+                setShowRequest(false);
+                setCurrentRequest(null);
+                setStatusMessage(payload?.message || 'You are now offline.');
+                socketService.disconnect();
+            });
             socketService.on('rideRequestClosed', onRideRequestClosed);
             socketService.on('errorMessage', onSocketError);
             socketService.on('rideAccepted', openAcceptedRide);

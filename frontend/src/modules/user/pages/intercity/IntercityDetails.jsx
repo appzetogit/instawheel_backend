@@ -1,3 +1,4 @@
+import BookForOther, { SELF, readBookingFor } from '../../components/BookForOther';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -44,6 +45,8 @@ const IntercityDetails = () => {
   const { fromCity, toCity, vehicle } = state;
 
   const [pickup, setPickup] = useState(state.pickupAddress || '');
+  const [traveller, setTraveller] = useState(SELF);
+  const [travellerError, setTravellerError] = useState('');
   const [drop, setDrop] = useState('');
   const [pickupCoords, setPickupCoords] = useState(state.pickupCoords || null);
   const [dropCoords, setDropCoords] = useState(null);
@@ -165,6 +168,12 @@ const IntercityDetails = () => {
   }
 
   const handleContinue = async () => {
+    const checked = readBookingFor(traveller);
+    setTravellerError(checked.error || '');
+    if (checked.error) {
+      return;
+    }
+
     if (!pickup.trim() || !drop.trim()) {
       alert("Please enter both exact pickup and drop locations within the selected cities.");
       return;
@@ -209,6 +218,7 @@ const IntercityDetails = () => {
 
     const nextState = {
       ...state,
+      bookingFor: readBookingFor(traveller).bookingFor,
       bookingId,
       pickup,
       drop,
@@ -923,6 +933,9 @@ const IntercityDetails = () => {
             {driverFetchError}
           </div>
         ) : null}
+        <div className="mb-3">
+          <BookForOther value={traveller} onChange={setTraveller} error={travellerError} />
+        </div>
         <motion.button
           whileTap={{ scale: 0.97 }}
           onClick={handleContinue}

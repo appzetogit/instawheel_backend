@@ -615,6 +615,11 @@ const rideSchema = new mongoose.Schema(
     // `chargePerDay`, all of it inside `fare`. The terms are copied from the
     // tariff at booking so later admin edits never change a booked trip.
     // Admin takes `adminShare` of `amount` as commission; the rest is the driver's.
+    // Set when the rider books for someone else: that person travels, the rider pays.
+    bookingFor: {
+      name: { type: String, default: '' },
+      phone: { type: String, default: '' },
+    },
     extraDays: {
       chargePerDay: { type: Number, default: 0, min: 0 },
       adminCommissionType: { type: Number, default: 1 },

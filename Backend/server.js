@@ -7,6 +7,8 @@ import { configureTaxiSocketServer } from './src/modules/taxi/socket/index.js';
 import { User } from './src/modules/taxi/user/models/User.js';
 import { restoreScheduledDispatches, startDispatchRecoveryLoop } from './src/modules/taxi/services/dispatchService.js';
 import { startDriverSubscriptionExpiryLoop } from './src/modules/taxi/driver/services/driverSubscriptionExpiryService.js';
+import { startDriverOnlineHoursLoop } from './src/modules/taxi/driver/services/dailyOnlineService.js';
+import { emitToDriver } from './src/modules/taxi/services/dispatchService.js';
 import { startSurgeEngineLoop } from './src/modules/taxi/services/surgeService.js';
 import { startBusHoldSweeper } from './src/modules/taxi/bus/services/busSeatSyncService.js';
 import { startBusPaymentReconciler } from './src/modules/taxi/bus/services/busPaymentService.js';
@@ -32,6 +34,7 @@ const bootstrap = async () => {
   await restoreScheduledDispatches();
   startDispatchRecoveryLoop();
   startDriverSubscriptionExpiryLoop();
+  startDriverOnlineHoursLoop(emitToDriver);
   startSurgeEngineLoop();
   // HIDDEN (bus): startBusHoldSweeper();
   // HIDDEN (bus): startBusPaymentReconciler();

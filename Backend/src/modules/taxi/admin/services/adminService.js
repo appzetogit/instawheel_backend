@@ -6711,7 +6711,7 @@ const toAdminRideRow = (ride) => {
     id: String(ride._id),
     requestId: requestCode,
     date: ride.createdAt,
-    userName: ride.userId?.name || 'Unknown User',
+    userName: (ride.userId?.name || 'Unknown User') + (ride.bookingFor?.phone ? ` (for ${ride.bookingFor.name}, ${ride.bookingFor.phone})` : ''),
     driverName: ride.driverId?.name || 'Unassigned',
     transportType: ride.driverId?.vehicleType || ride.vehicleIconType || 'Taxi',
     tripStatus,

@@ -97,6 +97,12 @@ const driverSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    // Online time used on one India calendar day (dailyOnlineService).
+    dailyOnline: {
+      date: { type: String, default: '' },
+      usedMs: { type: Number, default: 0 },
+      startedAt: { type: Date, default: null },
+    },
     onlineSelfie: {
       imageUrl: {
         type: String,

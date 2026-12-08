@@ -88,6 +88,7 @@ const IntercityConfirm = () => {
           userMaxBidFare: Number(state.userMaxBidFare || state.fare || 0),
           bidStepAmount: Number(state.bidStepAmount || 10),
           scheduledAt: state.scheduledAt,
+          bookingFor: state.bookingFor || undefined,
           intercity: {
             bookingId,
             fromCity: state.fromCity || '',

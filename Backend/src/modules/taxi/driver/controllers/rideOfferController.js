@@ -1,3 +1,4 @@
+import { serializeBookingFor, withTraveller } from '../../services/bookingForService.js';
 import { asyncHandler } from '../../../../utils/asyncHandler.js';
 import { Ride } from '../../user/models/Ride.js';
 import { Vehicle } from '../../admin/models/Vehicle.js';
@@ -91,10 +92,11 @@ export const getPendingRideOffers = asyncHandler(async (req, res) => {
         type: ride.serviceType || 'ride',
         serviceType: ride.serviceType || 'ride',
         userId: String(rider._id || ride.userId || ''),
+        bookingFor: serializeBookingFor({ ...ride, userId: rider }),
         user: {
           id: String(rider._id || ride.userId || ''),
-          name: rider.name || 'Customer',
-          phone: rider.phone || '',
+          name: withTraveller(ride, rider).name || 'Customer',
+          phone: withTraveller(ride, rider).phone || '',
           countryCode: rider.countryCode || '',
         },
         pickupLocation: ride.pickupLocation,

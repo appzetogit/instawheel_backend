@@ -1,3 +1,4 @@
+import { serializeBookingFor, withTraveller } from './bookingForService.js';
 import { ApiError } from '../../../utils/ApiError.js';
 import crypto from 'node:crypto';
 import mongoose from 'mongoose';
@@ -782,10 +783,11 @@ const emitRideRequestToDrivers = async ({
       type: ride.serviceType || 'ride',
       serviceType: ride.serviceType || 'ride',
       userId: String(ride.userId),
+      bookingFor: serializeBookingFor(ride),
       user: {
         id: ride.userId?._id ? String(ride.userId._id) : String(ride.userId || ''),
-        name: ride.userId?.name || 'Customer',
-        phone: ride.userId?.phone || '',
+        name: withTraveller(ride, ride.userId)?.name || 'Customer',
+        phone: withTraveller(ride, ride.userId)?.phone || '',
         countryCode: ride.userId?.countryCode || '',
       },
       pickupLocation: ride.pickupLocation,
@@ -865,7 +867,7 @@ const emitRideRequestToDrivers = async ({
         // drawable with the app killed and no network, so anything missing here
         // simply cannot be shown.
         fare: formatOfferFare(ride.fare),
-        riderName: ride.userId?.name || 'Customer',
+        riderName: withTraveller(ride, ride.userId)?.name || 'Customer',
         riderImage: ride.userId?.profileImage || '',
         pickupAddress: ride.pickupAddress || '',
         dropAddress: ride.dropAddress || '',
