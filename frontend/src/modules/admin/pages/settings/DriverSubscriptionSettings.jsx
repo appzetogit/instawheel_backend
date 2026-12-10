@@ -68,6 +68,48 @@ const money = (value) => `₹${Number(value || 0).toLocaleString('en-IN')}`;
 const when = (value) => (value ? new Date(value).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '-');
 
 const VEHICLE_CLASSES = ['bike', 'auto', 'car'];
+const LENGTHS = [
+  { label: 'Daily', days: 1 },
+  { label: 'Weekly', days: 7 },
+  { label: 'Monthly', days: 30 },
+];
+const lengthLabel = (days) => LENGTHS.find((item) => item.days === Number(days))?.label || `${days} days`;
+
+/// Daily / Weekly / Monthly buttons, plus a box for any other number of days.
+const LengthPicker = ({ days, onChange }) => (
+  <div>
+    <label className="text-xs font-semibold text-gray-600 block mb-1">Plan length</label>
+    <div className="flex items-center gap-2 flex-wrap">
+      {LENGTHS.map((item) => (
+        <button
+          key={item.days}
+          type="button"
+          onClick={() => onChange(String(item.days))}
+          className={`px-3 py-2 rounded-lg text-xs font-semibold border transition-colors ${
+            Number(days) === item.days ? 'bg-yellow-400 border-yellow-400 text-black' : 'bg-white border-gray-200 text-gray-600'
+          }`}
+        >
+          {item.label}
+        </button>
+      ))}
+      <input
+        type="number"
+        min="1"
+        max="365"
+        value={days}
+        onChange={(event) => onChange(event.target.value)}
+        className="w-20 bg-white border border-gray-200 rounded-lg py-2 px-3 text-sm outline-none focus:border-yellow-400"
+        aria-label="Plan length in days"
+      />
+      <span className="text-xs text-gray-500">days</span>
+    </div>
+  </div>
+);
+
+const validDays = (value) => {
+  const days = Number(value);
+  return Number.isInteger(days) && days >= 1 && days <= 365;
+};
 const METHOD_LABELS = { trial: 'Free trial', bonus: 'Joining bonus', wallet: 'Wallet', razorpay: 'Online', phonepe: 'Online', admin: 'Admin' };
 
 const inputClass = 'bg-white border border-gray-200 rounded-lg py-2 px-3 text-sm outline-none focus:border-yellow-400';
@@ -86,6 +128,7 @@ const PlanRow = ({ plan, onSaved, onRemove }) => {
     setDraft({
       name: plan.name || '',
       amount: String(plan.amount ?? ''),
+      duration: String(plan.duration || 1),
       vehicle_classes: [...(plan.vehicle_classes || [])],
       free_trial_enabled: Boolean(plan.free_trial_enabled),
       free_trial_days: String(plan.free_trial_days || 7),
@@ -106,6 +149,10 @@ const PlanRow = ({ plan, onSaved, onRemove }) => {
       toast.error('Give the plan a name and a price');
       return;
     }
+    if (!validDays(draft.duration)) {
+      toast.error('Plan length must be 1 to 365 days');
+      return;
+    }
     const days = Math.floor(Number(draft.free_trial_days));
     if (draft.free_trial_enabled && !(days >= 1)) {
       toast.error('Give the free trial at least 1 day');
@@ -117,6 +164,7 @@ const PlanRow = ({ plan, onSaved, onRemove }) => {
       await api.patch(`/admin/driver-subscriptions/plans/${plan._id}`, {
         name: draft.name.trim(),
         amount: Number(draft.amount),
+        duration: Number(draft.duration),
         vehicle_classes: draft.vehicle_classes,
         free_trial_enabled: draft.free_trial_enabled,
         free_trial_days: draft.free_trial_enabled ? days : Math.max(0, days || 0),
@@ -145,7 +193,7 @@ const PlanRow = ({ plan, onSaved, onRemove }) => {
             )}
           </p>
           <p className="text-xs text-gray-500 mt-0.5">
-            {money(plan.amount)} per day ·{' '}
+            {money(plan.amount)} for {Number(plan.duration || 1) === 1 ? '1 day' : `${plan.duration} days (${money(Math.round((plan.amount / plan.duration) * 100) / 100)} per day)`} · {lengthLabel(plan.duration || 1)} ·{' '}
             {(plan.vehicle_classes || []).length ? plan.vehicle_classes.join(', ') : 'all vehicle types'}
           </p>
         </div>
@@ -179,7 +227,7 @@ const PlanRow = ({ plan, onSaved, onRemove }) => {
           <input value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} className={inputClass} />
         </div>
         <div>
-          <label className="text-xs font-semibold text-gray-600 block mb-1">Price per day</label>
+          <label className="text-xs font-semibold text-gray-600 block mb-1">Plan price</label>
           <input
             type="number"
             min="0"
@@ -188,6 +236,7 @@ const PlanRow = ({ plan, onSaved, onRemove }) => {
             className={`w-28 ${inputClass}`}
           />
         </div>
+        <LengthPicker days={draft.duration} onChange={(duration) => setDraft({ ...draft, duration })} />
         <div>
           <label className="text-xs font-semibold text-gray-600 block mb-1">Covers</label>
           <div className="flex gap-2">
@@ -260,7 +309,7 @@ const DriverSubscriptionSettings = () => {
   const [settings, setSettings] = useState({});
   const [plans, setPlans] = useState([]);
   const [payments, setPayments] = useState({ results: [], total: 0, collected: 0 });
-  const [newPlan, setNewPlan] = useState({ name: '', amount: '', vehicle_classes: [] });
+  const [newPlan, setNewPlan] = useState({ name: '', amount: '', duration: '1', vehicle_classes: [] });
   const [editingPass, setEditingPass] = useState(null);
 
   const load = useCallback(async () => {
@@ -310,15 +359,19 @@ const DriverSubscriptionSettings = () => {
       toast.error('Give the plan a name and a price');
       return;
     }
+    if (!validDays(newPlan.duration)) {
+      toast.error('Plan length must be 1 to 365 days');
+      return;
+    }
 
     try {
       await api.post('/admin/driver-subscriptions/plans/create', {
         name: newPlan.name.trim(),
         amount: Number(newPlan.amount),
-        duration: 1,
+        duration: Number(newPlan.duration),
         vehicle_classes: newPlan.vehicle_classes,
       });
-      setNewPlan({ name: '', amount: '', vehicle_classes: [] });
+      setNewPlan({ name: '', amount: '', duration: '1', vehicle_classes: [] });
       toast.success('Plan added');
       load();
     } catch (error) {
@@ -367,7 +420,7 @@ const DriverSubscriptionSettings = () => {
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h2 className="text-lg font-bold text-gray-900">Driver Subscription</h2>
-          <p className="text-xs text-gray-500 mt-0.5">A daily pass drivers buy instead of paying commission per trip.</p>
+          <p className="text-xs text-gray-500 mt-0.5">A daily, weekly or monthly pass drivers buy instead of paying commission per trip.</p>
         </div>
         <button
           type="button"
@@ -491,12 +544,12 @@ const DriverSubscriptionSettings = () => {
               <input
                 value={newPlan.name}
                 onChange={(event) => setNewPlan({ ...newPlan, name: event.target.value })}
-                placeholder="Daily Subscription"
+                placeholder="Weekly Subscription"
                 className="bg-white border border-gray-200 rounded-lg py-2 px-3 text-sm outline-none focus:border-yellow-400"
               />
             </div>
             <div>
-              <label className="text-xs font-semibold text-gray-600 block mb-1">Price per day</label>
+              <label className="text-xs font-semibold text-gray-600 block mb-1">Plan price</label>
               <input
                 type="number"
                 value={newPlan.amount}
@@ -505,6 +558,7 @@ const DriverSubscriptionSettings = () => {
                 className="w-28 bg-white border border-gray-200 rounded-lg py-2 px-3 text-sm outline-none focus:border-yellow-400"
               />
             </div>
+            <LengthPicker days={newPlan.duration} onChange={(duration) => setNewPlan({ ...newPlan, duration })} />
             <div>
               <label className="text-xs font-semibold text-gray-600 block mb-1">Covers</label>
               <div className="flex gap-2">

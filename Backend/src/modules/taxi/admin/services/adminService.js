@@ -6112,6 +6112,14 @@ const normalizeFreeTrial = (payload, current = {}) => {
   return { free_trial_enabled: enabled, free_trial_days: days };
 };
 
+/// Plan length in whole days: 1 daily, 7 weekly, 30 monthly. Empty means a daily plan.
+const normalizePlanDuration = (value) => {
+  if (value === undefined || value === null || value === '') return 1;
+  const days = Number(value);
+  if (!Number.isInteger(days) || days < 1 || days > 365) throw new ApiError(400, 'Plan length must be a whole number of days, 1 to 365');
+  return days;
+};
+
 export const createSubscriptionPlan = async (payload) => {
   if (!String(payload?.name || '').trim()) {
     throw new ApiError(400, 'Subscription name is required');
@@ -6122,9 +6130,7 @@ export const createSubscriptionPlan = async (payload) => {
     ...normalizeFreeTrial(payload),
     audience: 'driver',
     amount: Number(payload.amount || 0),
-    // A daily pass is one day. Anything else the admin types is respected,
-    // so a weekly pass remains possible without another code change.
-    duration: Number(payload.duration || 1),
+    duration: normalizePlanDuration(payload.duration),
     vehicle_classes: normalizeVehicleClasses(payload.vehicle_classes),
     benefit_type: 'standard',
     ride_limit: 0,
@@ -6152,7 +6158,7 @@ export const updateSubscriptionPlan = async (id, payload = {}) => {
     throw new ApiError(400, 'Subscription name is required');
   }
   if (payload.amount !== undefined) update.amount = Number(payload.amount || 0);
-  if (payload.duration !== undefined) update.duration = Number(payload.duration || 1);
+  if (payload.duration !== undefined) update.duration = normalizePlanDuration(payload.duration);
   if (payload.vehicle_classes !== undefined) update.vehicle_classes = normalizeVehicleClasses(payload.vehicle_classes);
   if (payload.active !== undefined) update.active = toFlag(payload.active);
   if (payload.free_trial_enabled !== undefined || payload.free_trial_days !== undefined) {
