@@ -28,7 +28,7 @@ import { classifyTrip } from './tripCategoryService.js';
 import { getTipSettings } from './appSettingsService.js';
 import { getBidRideSettings } from './transportSettingsService.js';
 import { resolveBiddingPolicy } from './biddingPolicyService.js';
-import { resolveRideRoute } from './routeService.js';
+import { resolveRouteCached } from './routeService.js';
 
 const clearUserActiveRideIfPresent = async (user) => {
   if (!user?.currentRideId) {
@@ -1188,7 +1188,7 @@ export const createRideRecord = async ({
     ? await Vehicle.findById(primaryVehicleTypeId).select('name icon_types category vehicle_type icon map_icon image dispatch_type admin_commission_type_from_driver admin_commission_from_driver admin_commission_type_for_owner admin_commission_for_owner').lean()
     : null;
   const resolvedVehicleIconUrl = String(
-    vehicleIconUrl || primaryVehicle?.image || primaryVehicle?.map_icon || primaryVehicle?.icon || '',
+    (String(vehicleIconUrl || '').startsWith('data:') ? '' : vehicleIconUrl) || primaryVehicle?.image || primaryVehicle?.map_icon || primaryVehicle?.icon || '',
   ).trim();
   // Neither app sends this, so taking it only from the request left it empty on
   // every ride and both maps fell through to the default car marker. The
@@ -1460,9 +1460,10 @@ export const createRideRecord = async ({
     throw new ApiError(400, 'Promo codes cannot be combined with subscription rides');
   }
 
-  // Never fatal: `resolveRideRoute` swallows its own failures and returns null,
+  // Never fatal: a failed lookup resolves to null,
   // so a routing outage costs a polyline rather than the booking.
-  const resolvedRoute = await resolveRideRoute({ pickupCoords, dropCoords });
+  // Cached: the rider's app has usually just asked for this same route.
+  const resolvedRoute = await resolveRouteCached({ origin: pickupCoords, destination: dropCoords }).catch(() => null);
 
   // Deliveries send neither figure, and a rider's estimate is only ever a
   // guess, so the routed values win where we have them.

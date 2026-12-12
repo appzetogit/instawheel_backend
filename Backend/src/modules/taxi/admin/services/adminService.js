@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 import { randomBytes } from 'node:crypto';
 import { ApiError } from '../../../../utils/ApiError.js';
-import { uploadDataUrl } from '../../../../utils/fileUpload.js';
+import { storeInlineImage, uploadDataUrl } from '../../../../utils/fileUpload.js';
 import { env } from '../../../../config/env.js';
 import { createDefaultAdminState } from '../data/defaultAdminState.js';
 import { Admin } from '../models/Admin.js';
@@ -4161,7 +4161,7 @@ export const createUser = async (payload) => {
   const password = String(payload.password || '');
   const passwordConfirmation = String(payload.password_confirmation ?? payload.confirmPassword ?? '');
   const gender = String(payload.gender || '').trim().toLowerCase();
-  const profileImage = String(payload.profileImage || '').trim();
+  const profileImage = await storeInlineImage(String(payload.profileImage || '').trim(), 'profiles');
 
   if (!name) throw new ApiError(400, 'User name is required');
   if (!/^\d{10}$/.test(phone)) throw new ApiError(400, 'A valid 10-digit phone number is required');
@@ -4297,7 +4297,7 @@ export const updateUser = async (id, payload) => {
       throw new ApiError(400, 'A valid gender is required');
     }
   }
-  if (payload.profileImage !== undefined) update.profileImage = String(payload.profileImage || '').trim();
+  if (payload.profileImage !== undefined) update.profileImage = await storeInlineImage(String(payload.profileImage || '').trim(), 'profiles');
   if (payload.wallet_balance !== undefined) update.wallet_balance = Number(payload.wallet_balance || 0);
   if (payload.active !== undefined) {
     update.active = Boolean(payload.active);
@@ -7928,6 +7928,15 @@ const normalizeAppModuleIds = (value) => {
   )];
 };
 
+// The same picture usually arrives in several fields; store it once.
+const storeVehicleImages = async (...values) => {
+  const stored = new Map();
+  for (const value of values) {
+    if (!stored.has(value)) stored.set(value, await storeInlineImage(value, 'vehicles'));
+  }
+  return values.map((value) => stored.get(value));
+};
+
 export const createVehicleType = async (payload) => {
   if (!payload.name?.trim()) {
     throw new ApiError(400, 'Vehicle name is required');
@@ -7937,7 +7946,10 @@ export const createVehicleType = async (payload) => {
     throw new ApiError(400, 'Transport type is required');
   }
 
-  const mapIcon = payload.map_icon ?? payload.mapIcon ?? payload.icon ?? payload.image ?? '';
+  const [mapIcon, image] = await storeVehicleImages(
+    payload.map_icon ?? payload.mapIcon ?? payload.icon ?? payload.image ?? '',
+    payload.image,
+  );
   const transportType = normalizeVehicleTransportType(payload.transport_type);
 
   const vehicle = await Vehicle.create({
@@ -7965,7 +7977,7 @@ export const createVehicleType = async (payload) => {
     admin_commission_from_driver: Number(payload.admin_commission_from_driver ?? 0),
     admin_commission_type_for_owner: Number(payload.admin_commission_type_for_owner ?? 1),
     admin_commission_for_owner: Number(payload.admin_commission_for_owner ?? 0),
-    image: payload.image ?? mapIcon,
+    image: image ?? mapIcon,
     icon: mapIcon,
     map_icon: mapIcon,
     status: Number(payload.status ?? 1) ? 1 : 0,
@@ -8012,10 +8024,10 @@ export const updateVehicleType = async (id, payload) => {
     vehicle.category = String(payload.category || '').trim().toLowerCase();
   }
   if (payload.image !== undefined) {
-    vehicle.image = payload.image ?? '';
+    [vehicle.image] = await storeVehicleImages(payload.image ?? '');
   }
   if (payload.icon !== undefined || payload.map_icon !== undefined || payload.mapIcon !== undefined || payload.image !== undefined) {
-    const mapIcon = payload.map_icon ?? payload.mapIcon ?? payload.icon ?? payload.image ?? '';
+    const [mapIcon] = await storeVehicleImages(payload.map_icon ?? payload.mapIcon ?? payload.icon ?? payload.image ?? '');
     vehicle.icon = mapIcon;
     vehicle.map_icon = mapIcon;
   }

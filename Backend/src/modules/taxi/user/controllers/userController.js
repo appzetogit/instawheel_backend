@@ -12,7 +12,7 @@ import { BusService } from '../../admin/models/BusService.js';
 import { Driver } from '../../driver/models/Driver.js';
 import { comparePassword, hashPassword, signAccessToken } from '../services/authService.js';
 import { env } from '../../../../config/env.js';
-import { uploadDataUrl } from '../../../../utils/fileUpload.js';
+import { storeInlineImage, uploadDataUrl } from '../../../../utils/fileUpload.js';
 import { resolveConfiguredGatewayCredentials } from '../../services/paymentGatewayService.js';
 import { getTransportRideSettings } from '../../services/transportSettingsService.js';
 import {
@@ -1660,7 +1660,7 @@ export const registerUser = async (req, res) => {
   const email = normalizeEmail(req.body.email);
   const countryCode = toCleanString(req.body.countryCode) || '+91';
   const gender = normalizeGender(req.body.gender);
-  const profileImage = toCleanString(req.body.profileImage);
+  const profileImage = await storeInlineImage(toCleanString(req.body.profileImage), 'profiles');
   const governmentIdProof = normalizeGovernmentIdProof(req.body.governmentIdProof || {}, { required: false });
   const referralCode = normalizeReferralCode(req.body.referralCode);
   const employeeCode = normalizeEmployeeCode(req.body.employeeCode);
@@ -1780,7 +1780,7 @@ export const signupUser = async (req, res) => {
   const email = normalizeEmail(req.body.email);
   const countryCode = toCleanString(req.body.countryCode) || '+91';
   const gender = normalizeGender(req.body.gender);
-  const profileImage = toCleanString(req.body.profileImage);
+  const profileImage = await storeInlineImage(toCleanString(req.body.profileImage), 'profiles');
   const governmentIdProof = normalizeGovernmentIdProof(req.body.governmentIdProof || {}, { required: false });
   const referralCode = normalizeReferralCode(req.body.referralCode);
   const employeeCode = normalizeEmployeeCode(req.body.employeeCode);
@@ -2004,7 +2004,7 @@ export const updateCurrentUser = async (req, res) => {
   }
 
   if (Object.prototype.hasOwnProperty.call(req.body || {}, 'profileImage')) {
-    user.profileImage = toCleanString(req.body.profileImage);
+    user.profileImage = await storeInlineImage(toCleanString(req.body.profileImage), 'profiles');
   }
 
   await user.save();

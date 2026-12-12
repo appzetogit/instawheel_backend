@@ -47,7 +47,7 @@ import { AdminBusinessSetting } from "../../admin/models/AdminBusinessSetting.js
 import { Notification } from "../../admin/promotions/models/Notification.js";
 import { FleetVehicle } from "../../admin/models/FleetVehicle.js";
 import { Zone } from "../models/Zone.js";
-import { uploadDataUrl } from "../../../../utils/fileUpload.js";
+import { storeInlineImage, uploadDataUrl } from "../../../../utils/fileUpload.js";
 import {
   comparePassword,
   hashPassword,
@@ -3489,7 +3489,7 @@ export const updateCurrentDriver = async (req, res) => {
   }
 
   if (Object.prototype.hasOwnProperty.call(req.body || {}, "profileImage")) {
-    driver.profileImage = String(req.body.profileImage || "").trim();
+    driver.profileImage = await storeInlineImage(String(req.body.profileImage || "").trim(), "profiles");
   }
 
   if (Object.prototype.hasOwnProperty.call(req.body || {}, "routeBooking")) {

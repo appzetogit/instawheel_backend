@@ -19,7 +19,14 @@ const readLocalEntry = (key) => {
   return entry;
 };
 
+const MAX_LOCAL_ENTRIES = 5000;
+
 const writeLocalEntry = (key, value, ttlMs) => {
+  // Keys embed queries and coordinates and expired ones are only dropped when
+  // read again, so without a cap the map grows until the process is killed.
+  if (localCache.size >= MAX_LOCAL_ENTRIES && !localCache.has(key)) {
+    localCache.delete(localCache.keys().next().value);
+  }
   localCache.set(key, {
     value,
     expiresAt: nowMs() + Math.max(1, Number(ttlMs) || 1),

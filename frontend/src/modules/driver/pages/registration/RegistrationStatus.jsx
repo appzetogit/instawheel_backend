@@ -23,7 +23,7 @@ import {
   verifyDriverRcDocument,
 } from "../../services/registrationService";
 
-const APPROVAL_POLL_MS = 2500;
+const APPROVAL_POLL_MS = 5000;
 const normalizePortalRole = (role) => {
   const normalized = String(role || "").toLowerCase();
   if (normalized === "owner") return "owner";

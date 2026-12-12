@@ -41,7 +41,7 @@ const DEFAULT_DRIVER_COORDS = [75.8577, 22.7196];
 const ARRIVAL_RADIUS_METERS = 100;
 const ROUTE_SIMPLIFY_TOLERANCE = 0.00008;
 const ROUTE_OFF_PATH_METERS = 45;
-const ROUTE_REFRESH_DEBOUNCE_MS = 2500;
+const ROUTE_REFRESH_DEBOUNCE_MS = 15000;
 const DRIVER_LOCATION_EMIT_MIN_DISTANCE_METERS = 12;
 const DRIVER_LOCATION_EMIT_MIN_INTERVAL_MS = 3000;
 
@@ -2046,7 +2046,7 @@ const ActiveTrip = () => {
         }
 
         const now = Date.now();
-        if (now - lastRouteRefreshAtRef.current < ROUTE_REFRESH_DEBOUNCE_MS) {
+        if (!destinationChanged && now - lastRouteRefreshAtRef.current < ROUTE_REFRESH_DEBOUNCE_MS) {
             return;
         }
 
@@ -2072,14 +2072,14 @@ const ActiveTrip = () => {
         }
 
         lastRouteRefreshAtRef.current = now;
-        let active = true;
         void (async () => {
             const result = await computeDrivingRoute({
                 origin: driverPosition,
                 destination: activeDestination,
             });
 
-            if (!active) {
+            // A newer position must not throw away a route already paid for.
+            if (!arePositionsNearlyEqual(previousDestinationRef.current, activeDestination, 0.00001)) {
                 return;
             }
 
@@ -2130,9 +2130,6 @@ const ActiveTrip = () => {
             setRouteError(nextRouteError);
         })();
 
-        return () => {
-            active = false;
-        };
     }, [activeDestination, driverPosition, isLoaded, isSimulationEnabled, routePath]);
 
     useEffect(() => {

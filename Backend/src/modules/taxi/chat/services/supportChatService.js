@@ -412,26 +412,40 @@ export const listSupportConversations = async ({ role, id }) => {
           ],
         };
 
-  const messages = await SupportChatMessage.find(query)
-    .sort({ createdAt: -1 })
-    .lean();
+  // This list is polled. Let Mongo reduce the history to one row per
+  // sender/receiver direction instead of loading every message ever sent.
+  const directions = await SupportChatMessage.aggregate([
+    { $match: query },
+    { $sort: { createdAt: -1 } },
+    {
+      $group: {
+        _id: { s: '$senderRole', sid: '$senderId', r: '$receiverRole', rid: '$receiverId' },
+        latest: { $first: '$$ROOT' },
+        unreadCount: {
+          $sum: {
+            $cond: [
+              { $and: [{ $eq: ['$receiverRole', normalizedRole] }, { $not: ['$readAt'] }] },
+              1,
+              0,
+            ],
+          },
+        },
+      },
+    },
+    { $sort: { 'latest.createdAt': -1 } },
+  ]).allowDiskUse(true);
 
   const grouped = new Map();
 
-  for (const message of messages) {
-    const canonicalKey = buildSupportConversationKeyFromMessage(message);
+  // Both directions of one conversation share a key; the newer row comes first.
+  for (const { latest, unreadCount } of directions) {
+    const canonicalKey = buildSupportConversationKeyFromMessage(latest);
     const current = grouped.get(canonicalKey);
 
-    if (!current) {
-      grouped.set(canonicalKey, {
-        latest: message,
-        unreadCount: 0,
-      });
-    }
-
-    if (message.receiverRole === normalizedRole && !message.readAt) {
-      const existing = grouped.get(canonicalKey);
-      existing.unreadCount += 1;
+    if (current) {
+      current.unreadCount += unreadCount;
+    } else {
+      grouped.set(canonicalKey, { latest, unreadCount });
     }
   }
 

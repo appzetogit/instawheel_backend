@@ -30,16 +30,17 @@ import carIcon from '../../../../assets/icons/car.png';
 import bikeIcon from '../../../../assets/icons/bike.png';
 import autoIcon from '../../../../assets/icons/auto.png';
 import deliveryIcon from '../../../../assets/icons/Delivery.png';
+import { trimRoutePath } from '../../../shared/utils/routeProgress';
 
 const MAP_CONTAINER_STYLE = { width: '100%', height: '100%' };
 const DEFAULT_CENTER = { lat: 22.7196, lng: 75.8577 };
 const TERMINAL_STATUSES = new Set(['completed', 'cancelled', 'delivered']);
-const ACTIVE_RIDE_VALIDATE_MS = 4000;
+const ACTIVE_RIDE_VALIDATE_MS = 10000;
 const COMPLETED_TRACKING_STATUSES = new Set(['completed', 'delivered']);
 const TIP_OPTIONS = [0, 20, 50, 100];
 const ROUTE_REFRESH_MIN_DISTANCE_METERS = 30;
-const ROUTE_REFRESH_MIN_INTERVAL_MS = 4000;
-const ROUTE_PROGRESS_CAPTURE_METERS = 40;
+const ROUTE_REFRESH_MIN_INTERVAL_MS = 15000;
+const ROUTE_PROGRESS_CAPTURE_METERS = 60;
 const ROUTE_DESTINATION_CHANGE_METERS = 15;
 const MAX_ROUTE_CACHE_ENTRIES = 120;
 
@@ -182,33 +183,6 @@ const getRouteCacheKey = (origin, destination) => {
     point ? `${Number(point.lat || 0).toFixed(5)},${Number(point.lng || 0).toFixed(5)}` : '';
 
   return `${serializePoint(origin)}|${serializePoint(destination)}`;
-};
-
-const trimRoutePathFromPosition = (path = [], position) => {
-  if (!Array.isArray(path) || path.length < 2 || !position) {
-    return null;
-  }
-
-  let nearestIndex = -1;
-  let nearestDistance = Number.POSITIVE_INFINITY;
-
-  path.forEach((point, index) => {
-    const distance = getDistanceMeters(position, point);
-    if (distance < nearestDistance) {
-      nearestDistance = distance;
-      nearestIndex = index;
-    }
-  });
-
-  if (nearestIndex < 0 || nearestDistance > ROUTE_PROGRESS_CAPTURE_METERS) {
-    return null;
-  }
-
-  if (nearestIndex >= path.length - 1) {
-    return [position];
-  }
-
-  return [position, ...path.slice(nearestIndex + 1)];
 };
 
 const rememberRouteCacheEntry = (cache, key, value) => {
@@ -726,7 +700,7 @@ const ParcelTracking = () => {
       return;
     }
 
-    const trimmedRoutePath = trimRoutePathFromPosition(routePath, driverPosition);
+    const trimmedRoutePath = trimRoutePath(routePath, driverPosition, ROUTE_PROGRESS_CAPTURE_METERS);
     if (trimmedRoutePath) {
       const currentFirstPoint = routePath[0];
       const nextFirstPoint = trimmedRoutePath[0];
@@ -746,7 +720,10 @@ const ParcelTracking = () => {
       getDistanceMeters(lastResolvedRoute.origin, driverPosition) > ROUTE_REFRESH_MIN_DISTANCE_METERS;
     const staleEnough = now - Number(lastResolvedRoute.resolvedAt || 0) >= ROUTE_REFRESH_MIN_INTERVAL_MS;
 
-    if (!destinationChanged && !(movedEnough && staleEnough)) {
+    // A new route is billed: ask only for a new destination, or when the driver
+    // has left the line on screen (a 2-point line is the fallback, not a road).
+    const onRoute = Boolean(trimmedRoutePath) && routePath.length > 2;
+    if (!destinationChanged && (onRoute || !(movedEnough && staleEnough))) {
       return;
     }
 
@@ -762,14 +739,19 @@ const ParcelTracking = () => {
       return;
     }
 
-    let active = true;
+    lastResolvedRouteRef.current = {
+      origin: driverPosition,
+      destination: activeDestination,
+      resolvedAt: now,
+    };
     void (async () => {
       const result = await computeDrivingRoute({
         origin: driverPosition,
         destination: activeDestination,
       });
 
-      if (!active) {
+      const wanted = lastResolvedRouteRef.current.destination;
+      if (!wanted || getDistanceMeters(wanted, activeDestination) > ROUTE_DESTINATION_CHANGE_METERS) {
         return;
       }
 
@@ -793,10 +775,6 @@ const ParcelTracking = () => {
       };
       setRoutePath(fallbackRoute);
     })();
-
-    return () => {
-      active = false;
-    };
   }, [activeDestination, driverPosition, isLoaded, routePath]);
 
   useEffect(() => {

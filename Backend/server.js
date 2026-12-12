@@ -55,6 +55,11 @@ const bootstrap = async () => {
   });
 };
 
+// One forgotten .catch() must not take every live ride and socket down with it.
+process.on('unhandledRejection', (reason) => {
+  console.error('Unhandled rejection', reason);
+});
+
 bootstrap().catch((error) => {
   console.error('Failed to start taxi backend', error);
   process.exit(1);

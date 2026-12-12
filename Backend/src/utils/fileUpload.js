@@ -138,6 +138,30 @@ export const uploadDataUrl = async ({
   };
 };
 
+// Forms send pictures inline. Kept in a document, that base64 is repeated in every
+// list and ride payload, so store a small file and keep only its URL.
+export const storeInlineImage = async (value, folder) => {
+  const match = String(value || '').match(DATA_URL_PATTERN);
+  const extension = match && IMAGE_EXTENSIONS[match[1].toLowerCase().trim()];
+  if (!extension) return value;
+
+  let buffer = Buffer.from(match[2], 'base64');
+  let finalExtension = extension;
+  try {
+    buffer = await sharp(buffer)
+      .rotate()
+      .resize({ width: 600, height: 600, fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: 82 })
+      .toBuffer();
+    finalExtension = 'webp';
+  } catch {
+    // Unreadable by sharp: keep the original bytes.
+  }
+
+  const { secureUrl } = await writeUpload({ buffer, extension: finalExtension, folder, publicIdPrefix: 'img' });
+  return secureUrl;
+};
+
 export const uploadRawFile = async ({
   dataUrl,
   folder = env.uploads.folder,

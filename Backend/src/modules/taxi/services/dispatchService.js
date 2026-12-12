@@ -1735,6 +1735,22 @@ export const startDispatchRecoveryLoop = () => {
   dispatchRecoveryTimer.unref?.();
 };
 
+// Cheap rejection before the geo query: matching never looks past `radius`, so a
+// driver whose position and route anchor are both clearly beyond it cannot match.
+export const isDriverNearPickup = (driver, pickup, radiusMeters) => {
+  if (!Array.isArray(pickup)) return true;
+  const rad = Math.PI / 180;
+  return [driver?.location?.coordinates, driver?.routeBooking?.anchorLocation?.coordinates]
+    .filter((point) => Array.isArray(point) && point.length === 2)
+    .some(([lng, lat]) => {
+      const dLat = (pickup[1] - lat) * rad;
+      const dLng = (pickup[0] - lng) * rad;
+      const a = Math.sin(dLat / 2) ** 2 +
+        Math.cos(lat * rad) * Math.cos(pickup[1] * rad) * Math.sin(dLng / 2) ** 2;
+      return 12742000 * Math.asin(Math.sqrt(a)) <= radiusMeters + 500;
+    });
+};
+
 export const notifyLateAvailableDriver = async (driverId) => {
   if (!driverId || activeDispatches.size === 0) {
     return;
@@ -1754,20 +1770,20 @@ export const notifyLateAvailableDriver = async (driverId) => {
     lateDriverNotificationTimestamps.set(driverKey, Date.now());
 
     const driver = await Driver.findById(driverId)
-      .select('_id isOnline isOnRide wallet location zoneId vehicleTypeId vehicleType vehicleIconType');
+      .select('_id isOnline isOnRide wallet location routeBooking zoneId vehicleTypeId vehicleType vehicleIconType');
 
     if (!driver?.isOnline || driver?.isOnRide || driver?.wallet?.isBlocked || !driver?.location?.coordinates?.length) {
       return;
     }
 
-    const activeRideIds = Array.from(activeDispatches.keys());
+    // Runs on location pings, so it must stay cheap with many rides searching.
+    const searchingRides = await Ride.find({
+      _id: { $in: Array.from(activeDispatches.keys()) },
+      status: RIDE_STATUS.SEARCHING,
+    }).populate('userId', 'name phone countryCode profileImage');
 
-    for (const rideId of activeRideIds) {
-      const ride = await Ride.findById(rideId).populate('userId', 'name phone countryCode profileImage');
-
-      if (!ride || ride.status !== RIDE_STATUS.SEARCHING) {
-        continue;
-      }
+    for (const ride of searchingRides) {
+      const rideId = String(ride._id);
 
       // Per ride, not once for the loop: a ride being bid on runs on the
       // admin's bidding timers rather than the regular ride's.
@@ -1788,6 +1804,9 @@ export const notifyLateAvailableDriver = async (driverId) => {
         dispatchConfig.baseDistanceMeters || dispatchConfig.maxDistanceMeters,
         attemptIndex,
       );
+      if (!isDriverNearPickup(driver, ride.pickupLocation?.coordinates, radius)) {
+        continue;
+      }
       const dispatchVehicleTypeIds = getDispatchVehicleTypeIds(ride);
       const { zone, drivers, searchRadiusMeters } = await matchDispatchDrivers({
         ride,

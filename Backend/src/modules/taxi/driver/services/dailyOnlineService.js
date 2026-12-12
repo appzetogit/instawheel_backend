@@ -76,9 +76,11 @@ export const sweepDriverOnlineHours = async (emitToDriver) => {
   if (limitMs <= 0) return;
   const now = new Date();
   // A driver on a trip finishes it first and is put offline on the next sweep.
-  const online = await Driver.find({ isOnline: true, isOnRide: { $ne: true } });
+  // Only the clock is needed for most drivers; the whole document is loaded just
+  // for the few being put offline.
+  const online = await Driver.find({ isOnline: true, isOnRide: { $ne: true } }).select('dailyOnline').lean();
 
-  for (const driver of online) {
+  for (let driver of online) {
     // Online since before this feature (or without a running clock): count from now.
     if (!driver.dailyOnline?.date || (driver.dailyOnline.date === istDate(now) && !driver.dailyOnline.startedAt)) {
       await Driver.updateOne({ _id: driver._id }, { dailyOnline: startSession(driver.dailyOnline, now) });
@@ -86,6 +88,8 @@ export const sweepDriverOnlineHours = async (emitToDriver) => {
     }
     const reason = offlineReason(driver.dailyOnline, now, limitMs);
     if (!reason) continue;
+    driver = await Driver.findById(driver._id);
+    if (!driver) continue;
 
     const tracking = mergeOnlineSessionIntoTracking(driver.incentiveTracking || {}, driver.incentiveTracking?.currentOnlineStartedAt, now);
     const daily = reason === 'day_ended' ? { date: istDate(now), usedMs: 0, startedAt: null } : stopSession(driver.dailyOnline, now, limitMs);
