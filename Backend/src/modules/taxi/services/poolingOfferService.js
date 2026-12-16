@@ -135,7 +135,7 @@ const normalizePhoneVariants = (phone) => {
   return [...variants];
 };
 
-const normalizeTravelDate = (value) => {
+export const normalizeTravelDate = (value) => {
   const raw = clean(value);
   if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
   const parsed = new Date(raw);
@@ -327,7 +327,19 @@ const resolveOrSyncDriverPoolingVehicle = async (driver) => {
   return { vehicle: createdVehicle, capacity: lockedCapacity };
 };
 
-export const createPoolingOffer = async ({ actorRole, actorId, body = {} }) => {
+/** The user's vehicle, or an error saying why they cannot offer a ride with it yet. */
+export const getReadyUserVehicle = async (userId) => {
+  const vehicle = await PoolingVehicle.findOne({ offeredByUserId: userId });
+  if (!vehicle) {
+    throw new ApiError(403, 'Please register your vehicle first before offering a ride');
+  }
+  if (!vehicle.approve || vehicle.status !== 'active') {
+    throw new ApiError(403, 'Your vehicle is pending admin approval');
+  }
+  return vehicle;
+};
+
+export const createPoolingOffer = async ({ actorRole, actorId, body = {}, offerCharge = null }) => {
   const originLabel = clean(body.originLabel || body.from || body.origin || body.pickupAddress);
   const destinationLabel = clean(body.destinationLabel || body.to || body.destination || body.dropAddress);
   const departureTime = clean(body.departureTime || body.time || '09:00');
@@ -353,13 +365,7 @@ export const createPoolingOffer = async ({ actorRole, actorId, body = {} }) => {
     vehicle = resolved.vehicle;
     capacity = resolved.capacity;
   } else {
-    const userVehicle = await PoolingVehicle.findOne({ offeredByUserId: actorId });
-    if (!userVehicle) {
-      throw new ApiError(403, 'Please register your vehicle first before offering a ride');
-    }
-    if (!userVehicle.approve || userVehicle.status !== 'active') {
-      throw new ApiError(403, 'Your vehicle is pending admin approval');
-    }
+    const userVehicle = await getReadyUserVehicle(actorId);
     vehicle = userVehicle;
     capacity = Math.max(1, Number(userVehicle.capacity || 1));
   }
@@ -453,6 +459,7 @@ export const createPoolingOffer = async ({ actorRole, actorId, body = {} }) => {
     },
     status: 'active',
     active: true,
+    ...(offerCharge ? { offerCharge } : {}),
   });
 
   return PoolingRoute.findById(route._id).populate('assignedVehicleTypeIds').lean();

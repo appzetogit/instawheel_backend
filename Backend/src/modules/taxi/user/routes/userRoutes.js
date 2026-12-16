@@ -73,7 +73,7 @@ import {
   searchPoolingRoutes,
   getPoolingRouteDetails,
   createPoolingBookingOrder,
-  createPoolingRequestChargeOrder,
+  createPoolingOfferChargeOrder,
   verifyPoolingBookingPayment,
   createPoolingBooking,
   getMyPoolingBookings,
@@ -194,7 +194,8 @@ userRouter.get('/wallet/phonepe/status/:merchantTransactionId', authenticate(['u
 userRouter.get('/pooling/search', authenticate(['user']), asyncHandler(searchPoolingRoutes));
 userRouter.get('/pooling/routes/:id', authenticate(['user']), asyncHandler(getPoolingRouteDetails));
 userRouter.post('/pooling/bookings/order', authenticate(['user']), paymentOrderRateLimit, asyncHandler(createPoolingBookingOrder));
-userRouter.post('/pooling/bookings/request-charge/order', authenticate(['user']), paymentOrderRateLimit, asyncHandler(createPoolingRequestChargeOrder));
+// Riders pay no admin fee any more; older app builds get a clear answer.
+userRouter.post('/pooling/bookings/request-charge/order', authenticate(['user']), (_req, res) => res.status(410).json({ success: false, message: 'Seat requests are free now. Please update the app.' }));
 userRouter.post('/pooling/bookings/verify', authenticate(['user']), paymentOrderRateLimit, asyncHandler(verifyPoolingBookingPayment));
 userRouter.post('/pooling/bookings', authenticate(['user']), asyncHandler(createPoolingBooking));
 userRouter.get('/pooling/bookings', authenticate(['user']), asyncHandler(getMyPoolingBookings));
@@ -203,6 +204,7 @@ userRouter.patch('/pooling/bookings/:id/cancel', authenticate(['user']), asyncHa
 userRouter.post('/pooling/quote', authenticate(['user']), asyncHandler(quotePoolingBooking));
 userRouter.get('/pooling/vehicle', authenticate(['user']), asyncHandler(getMyPoolingVehicle));
 userRouter.post('/pooling/vehicle', authenticate(['user']), asyncHandler(registerMyPoolingVehicle));
+userRouter.post('/pooling/offers/charge/order', authenticate(['user']), paymentOrderRateLimit, asyncHandler(createPoolingOfferChargeOrder));
 userRouter.post('/pooling/offers', authenticate(['user']), asyncHandler(offerPoolingRide));
 userRouter.get('/pooling/offers', authenticate(['user']), asyncHandler(getMyOfferedPoolingRides));
 userRouter.patch('/pooling/offers/:id/cancel', authenticate(['user']), asyncHandler(cancelMyOfferedPoolingRide));
