@@ -21,7 +21,9 @@ import {
 import {
   cancelPoolingOffer,
   createPoolingOffer,
+  departureAtIst,
   expirePassedOfferedRoutes,
+  getReadyUserVehicle,
   getUserPoolingVehicle,
   isOfferRouteExpired,
   istDay,
@@ -35,7 +37,7 @@ import {
   rejectPoolingBooking,
   startTrip,
 } from '../../services/poolingTripService.js';
-import { getPoolingRequestCharge, orderMatchesRequestCharge, requestChargeNotes } from '../../services/poolingRequestChargeService.js';
+import { getUserOfferCharge, offerChargeFields, offerChargeNotes, orderMatchesOfferCharge } from '../../services/poolingOfferChargeService.js';
 import { sendPushNotificationToEntities } from '../../services/pushNotificationService.js';
 
 const ok = (res, data, message) => res.status(200).json({ success: true, data, message });
@@ -388,8 +390,8 @@ export const quotePoolingBooking = asyncHandler(async (req, res) => {
     freeCancelHours: FREE_CANCEL_HOURS,
     vehicleName: vehicle.name,
     routeName: route.routeName,
-    // Paid online before the request is created, when the admin has switched it on.
-    requestCharge: await getPoolingRequestCharge(),
+    // Riders pay no admin fee. Kept so app builds that read it show no payment step.
+    requestCharge: { enabled: false, amount: 0 },
   }, 'Fare quote');
 });
 
@@ -537,31 +539,36 @@ export const verifyPoolingBookingPayment = asyncHandler(async (req, res) => {
   return created(res, serializePoolingBooking(hydrated), 'Pooling booking confirmed successfully');
 });
 
-const requestChargePayload = (p, userId) => ({ userId, routeId: p.routeId, vehicleId: p.vehicleId, scheduleId: p.scheduleId, travelDate: p.travelDate, seats: p.selectedSeats });
-
-const refundRequestCharge = async ({ paymentId, amount }) => {
+const refundOfferCharge = async ({ paymentId, amount }) => {
   const { keyId, keySecret } = await resolveConfiguredGatewayCredentials('razor_pay');
   let refunded = true;
-  await razorpayRequest({ method: 'POST', path: `/payments/${encodeURIComponent(paymentId)}/refund`, body: { amount: Math.round(amount * 100), notes: { reason: 'pooling request not created' } }, keyId, keySecret })
-    .catch((e) => { refunded = /already.*refund/i.test(String(e?.message || '')); if (!refunded) console.error('[pooling] request charge refund failed', paymentId, e?.message); });
+  await razorpayRequest({ method: 'POST', path: `/payments/${encodeURIComponent(paymentId)}/refund`, body: { amount: Math.round(amount * 100), notes: { reason: 'pooling ride not published' } }, keyId, keySecret })
+    .catch((e) => { refunded = /already.*refund/i.test(String(e?.message || '')); if (!refunded) console.error('[pooling] offer fee refund failed', paymentId, e?.message); });
   return refunded;
 };
 
-/** Step 1 of a request when the admin has a request charge on: the rider pays this order, then sends the request. */
-export const createPoolingRequestChargeOrder = asyncHandler(async (req, res) => {
+const refundNote = (refunded, paymentId) => (refunded
+  ? 'Your payment is being refunded.'
+  : `We could not refund automatically. Contact support with payment ${paymentId}.`);
+
+/** Step 1 of an offer when the admin has an offer fee on: the user pays this order, then publishes. */
+export const createPoolingOfferChargeOrder = asyncHandler(async (req, res) => {
   const userId = getCurrentUserId(req);
   if (!userId) throw new ApiError(401, 'User authentication is required');
 
-  const charge = await getPoolingRequestCharge();
-  if (!charge.enabled) throw new ApiError(400, 'No request charge applies right now');
+  const charge = await getUserOfferCharge();
+  if (!charge.enabled) throw new ApiError(400, 'No offer fee applies right now');
 
-  const p = await prepareBooking(req.body || {});
-  if (p.route?.offeredByUserId && String(p.route.offeredByUserId) === userId) {
-    throw new ApiError(400, 'You cannot book your own offered ride');
+  // Everything that could stop the offer is checked before any money moves.
+  const offer = offerChargeFields(req.body || {});
+  if (!offer.originLabel || !offer.destinationLabel) {
+    throw new ApiError(400, 'Origin (from) and destination (to) locations are required');
   }
-  const alreadyBooked = await getBookedSeatIds(p);
-  const conflict = p.selectedSeats.find((seatId) => alreadyBooked.includes(seatId));
-  if (conflict) throw new ApiError(409, `Seat ${conflict} was already booked by another user`);
+  const departure = departureAtIst(offer.travelDate, { departureTime: offer.departureTime });
+  if (!departure || departure.getTime() <= Date.now()) {
+    throw new ApiError(400, 'Choose a departure date and time in the future');
+  }
+  await getReadyUserVehicle(userId);
 
   const { keyId, keySecret } = await resolveConfiguredGatewayCredentials('razor_pay');
   const order = await razorpayRequest({
@@ -570,14 +577,14 @@ export const createPoolingRequestChargeOrder = asyncHandler(async (req, res) => 
     body: {
       amount: Math.round(charge.amount * 100),
       currency: 'INR',
-      receipt: `preq_${userId.slice(-8)}_${Date.now().toString(36)}`,
-      notes: requestChargeNotes(requestChargePayload(p, userId)),
+      receipt: `poff_${userId.slice(-8)}_${Date.now().toString(36)}`,
+      notes: offerChargeNotes({ userId, ...offer }),
     },
     keyId,
     keySecret,
   });
 
-  return created(res, { keyId, orderId: order.id, amount: order.amount, currency: order.currency || 'INR', requestCharge: charge, travelDate: p.travelDate }, 'Request charge order created');
+  return created(res, { keyId, orderId: order.id, amount: order.amount, currency: order.currency || 'INR', offerCharge: charge }, 'Offer fee order created');
 });
 
 export const createPoolingBooking = asyncHandler(async (req, res) => {
@@ -589,51 +596,11 @@ export const createPoolingBooking = asyncHandler(async (req, res) => {
     throw new ApiError(400, 'You cannot book your own offered ride');
   }
 
-  // Admin's request charge: paid online first, checked here before anything is created.
-  const charge = await getPoolingRequestCharge();
   const populateBooking = (q) => q.populate('route', 'routeName originLabel destinationLabel schedules').populate('vehicle', 'name vehicleNumber driverName driverPhone');
-  let paidCharge = null;
-  if (charge.enabled) {
-    const orderId = toCleanString(req.body?.razorpay_order_id);
-    const paymentId = toCleanString(req.body?.razorpay_payment_id);
-    const signature = toCleanString(req.body?.razorpay_signature);
-    if (!orderId || !paymentId || !signature) {
-      throw new ApiError(402, `Pay the request charge of Rs ${charge.amount} to send this request`, { requestCharge: charge });
-    }
-    const { keyId, keySecret } = await resolveConfiguredGatewayCredentials('razor_pay');
-    const expectedSignature = crypto.createHmac('sha256', keySecret).update(`${orderId}|${paymentId}`).digest('hex');
-    const given = Buffer.from(signature);
-    const expected = Buffer.from(expectedSignature);
-    if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) {
-      throw new ApiError(400, 'Invalid payment signature');
-    }
-    // A retry after a dropped response returns the request already created for this payment.
-    const existing = await populateBooking(PoolingBooking.findOne({ 'requestCharge.paymentId': paymentId }));
-    if (existing) {
-      if (String(existing.user) !== userId) throw new ApiError(409, 'This payment was already used');
-      return ok(res, serializePoolingBooking(existing), 'Pooling seat request already created');
-    }
-    const order = await razorpayRequest({ method: 'GET', path: `/orders/${encodeURIComponent(orderId)}`, keyId, keySecret });
-    if (!orderMatchesRequestCharge(order, { ...requestChargePayload(p, userId), amount: charge.amount })) {
-      // Paid, but not for this request at today's charge (the admin may have changed it): give it back.
-      if (String(order?.status) === 'paid' && String(order?.notes?.userId) === userId) {
-        const refunded = await refundRequestCharge({ paymentId, amount: Number(order.amount) / 100 });
-        throw new ApiError(400, refunded ? 'The request charge changed. Your payment is being refunded, please try again.' : `The request charge changed and we could not refund automatically. Contact support with payment ${paymentId}.`);
-      }
-      throw new ApiError(400, 'Payment could not be verified');
-    }
-    paidCharge = { amount: charge.amount, orderId, paymentId, signature, status: 'paid', paidAt: new Date() };
-  }
-
-  const refundIfPaid = async (message, status = 409) => {
-    if (!paidCharge) throw new ApiError(status, message);
-    const refunded = await refundRequestCharge(paidCharge);
-    throw new ApiError(status, refunded ? `${message} Your payment is being refunded.` : `${message} We could not refund automatically. Contact support with payment ${paidCharge.paymentId}.`);
-  };
 
   const alreadyBooked = await getBookedSeatIds(p);
   const conflict = p.selectedSeats.find((seatId) => alreadyBooked.includes(seatId));
-  if (conflict) await refundIfPaid(`Seat ${conflict} was just booked by another user.`);
+  if (conflict) throw new ApiError(409, `Seat ${conflict} was just booked by another user.`);
 
   const isHostOffered = ['user', 'driver'].includes(String(p.route?.offeredByRole || ''));
   const requiresApproval =
@@ -669,7 +636,6 @@ export const createPoolingBooking = asyncHandler(async (req, res) => {
     dropLabel: p.dropStop.name || p.dropStop.address || p.route.destinationLabel || '',
     otp: createBoardingOtp(),
     payment: { provider: 'none', status: 'free', orderId: '', paymentId: '', signature: '', paidAt: new Date() },
-    ...(paidCharge ? { requestCharge: paidCharge } : {}),
   });
 
   try {
@@ -680,7 +646,7 @@ export const createPoolingBooking = asyncHandler(async (req, res) => {
   } catch (error) {
     await PoolingBooking.deleteOne({ _id: booking._id });
     await PoolingSeatReservation.deleteMany({ booking: booking._id });
-    if (error?.code === 11000) await refundIfPaid('One or more selected seats were just booked by another user.');
+    if (error?.code === 11000) throw new ApiError(409, 'One or more selected seats were just booked by another user.');
     throw error;
   }
 
@@ -804,12 +770,73 @@ export const registerMyPoolingVehicle = asyncHandler(async (req, res) => {
 export const offerPoolingRide = asyncHandler(async (req, res) => {
   const userId = getCurrentUserId(req);
   if (!userId) throw new ApiError(401, 'User authentication is required');
-  const route = await createPoolingOffer({
-    actorRole: 'user',
-    actorId: userId,
-    body: req.body || {},
-  });
-  return created(res, withPrimaryVehicleDriver(route), 'Pooling ride offered successfully');
+
+  const body = req.body || {};
+  const orderId = toCleanString(body.razorpay_order_id);
+  const paymentId = toCleanString(body.razorpay_payment_id);
+  const signature = toCleanString(body.razorpay_signature);
+  const charge = await getUserOfferCharge();
+
+  // Someone who has paid goes through verification even if the fee was just switched off.
+  if (!charge.enabled && !paymentId) {
+    const route = await createPoolingOffer({ actorRole: 'user', actorId: userId, body });
+    return created(res, withPrimaryVehicleDriver(route), 'Pooling ride offered successfully');
+  }
+  if (!orderId || !paymentId || !signature) {
+    throw new ApiError(402, `Pay the offer fee of Rs ${charge.amount} to publish this ride`, { offerCharge: charge });
+  }
+
+  const { keyId, keySecret } = await resolveConfiguredGatewayCredentials('razor_pay');
+  const expected = Buffer.from(crypto.createHmac('sha256', keySecret).update(`${orderId}|${paymentId}`).digest('hex'));
+  const given = Buffer.from(signature);
+  if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) {
+    throw new ApiError(400, 'Invalid payment signature');
+  }
+
+  const respond = (route, send) => {
+    const { amount, status, paidAt } = route.offerCharge || {};
+    return send(res, { ...withPrimaryVehicleDriver(route), offerCharge: { amount, status, paymentId, paidAt } }, 'Pooling ride offered successfully');
+  };
+  // A retry after a dropped response returns the ride already published for this payment.
+  const findPublished = () => PoolingRoute.findOne({ 'offerCharge.paymentId': paymentId }).select('+offerCharge').populate('assignedVehicleTypeIds').lean();
+  const existing = await findPublished();
+  if (existing) {
+    if (String(existing.offeredByUserId) !== userId) throw new ApiError(409, 'This payment was already used');
+    return respond(existing, ok);
+  }
+
+  // A refunded order still reads "paid", so the payment itself has to be checked.
+  const [order, payment] = await Promise.all([
+    razorpayRequest({ method: 'GET', path: `/orders/${encodeURIComponent(orderId)}`, keyId, keySecret }),
+    razorpayRequest({ method: 'GET', path: `/payments/${encodeURIComponent(paymentId)}`, keyId, keySecret }),
+  ]);
+  if (String(payment?.order_id) !== orderId || Number(payment?.amount_refunded || 0) > 0 || payment?.status === 'refunded') {
+    throw new ApiError(400, 'This payment cannot be used. It may already have been refunded.');
+  }
+
+  if (!orderMatchesOfferCharge(order, { ...offerChargeFields(body), userId, amount: charge.amount })) {
+    // Paid, but not for this ride at today's fee (the admin may have changed it): give it back.
+    if (String(order?.status) === 'paid' && String(order?.notes?.userId) === userId) {
+      const refunded = await refundOfferCharge({ paymentId, amount: Number(order.amount) / 100 });
+      throw new ApiError(400, `The offer fee or ride details changed. ${refundNote(refunded, paymentId)}`);
+    }
+    throw new ApiError(400, 'Payment could not be verified');
+  }
+
+  const offerCharge = { amount: charge.amount, orderId, paymentId, signature, status: 'paid', paidAt: new Date() };
+  let route;
+  try {
+    route = await createPoolingOffer({ actorRole: 'user', actorId: userId, body, offerCharge });
+  } catch (error) {
+    // Two submits of one payment: the other one published it, so nothing to refund.
+    if (error?.code === 11000) {
+      const published = await findPublished();
+      if (published && String(published.offeredByUserId) === userId) return respond(published, ok);
+    }
+    const refunded = await refundOfferCharge({ paymentId, amount: charge.amount });
+    throw new ApiError(error?.statusCode || 500, `${error?.statusCode ? error.message : 'Could not publish the ride.'} ${refundNote(refunded, paymentId)}`);
+  }
+  return respond({ ...route, offerCharge }, created);
 });
 
 export const getMyOfferedPoolingRides = asyncHandler(async (req, res) => {

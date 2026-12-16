@@ -117,6 +117,10 @@ export const userService = {
     const response = await api.post('/users/pooling/vehicle', payload);
     return response;
   },
+  createPoolingOfferChargeOrder: async (payload) => {
+    const response = await api.post('/users/pooling/offers/charge/order', payload);
+    return response;
+  },
   offerPoolingRide: async (payload) => {
     const response = await api.post('/users/pooling/offers', payload);
     return response;

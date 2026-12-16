@@ -21,6 +21,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { useNavigate, useParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { adminService } from '../../services/adminService';
+import OfferFeePanel from './OfferFeePanel';
 
 const inputClass =
   'w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800 outline-none transition-all focus:border-indigo-300 focus:ring-4 focus:ring-indigo-100/60';
@@ -735,6 +736,8 @@ const PoolingManager = ({ mode: propMode }) => {
             <div className="h-6 w-6 animate-spin rounded-full border-2 border-slate-900 border-t-transparent"></div>
           </div>
         ) : (
+          <>
+          <OfferFeePanel routes={routes} />
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             {filteredRoutes.length === 0 ? (
               <div className="flex flex-col items-center justify-center p-8 text-center">
@@ -781,6 +784,12 @@ const PoolingManager = ({ mode: propMode }) => {
                                 </span>
                               ) : null}
                             </div>
+                            {item.offerCharge ? (
+                              <p className="mt-0.5 text-[9px] font-semibold text-slate-400">
+                                <span className="mr-1 rounded bg-emerald-50 px-1.5 py-0.5 font-black uppercase text-emerald-600">Fee ₹{item.offerCharge.amount}</span>
+                                {item.offerCharge.paymentId}
+                              </p>
+                            ) : null}
                             {/* HIDDEN (pooling charges): fare per seat display
                             <p className="mt-0.5 flex items-center gap-1 text-[9px] font-semibold text-slate-500">
                               <IndianRupee size={8} />
@@ -835,8 +844,6 @@ const PoolingManager = ({ mode: propMode }) => {
                           <div className="flex items-center justify-end gap-1 opacity-0 transition-opacity group-hover:opacity-100">
                             <button
                               onClick={() => {
-                                setPropMode('editor');
-                                setPropEditId(item.id || item._id);
                                 navigate(`/admin/pooling/edit/${item.id || item._id}`);
                               }}
                               className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-1.5 py-1 text-[10px] font-bold text-slate-600 transition hover:bg-slate-100"
@@ -871,6 +878,7 @@ const PoolingManager = ({ mode: propMode }) => {
               </div>
             )}
           </div>
+          </>
         )}
       </div>
     );

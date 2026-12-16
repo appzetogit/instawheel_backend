@@ -90,6 +90,19 @@ const poolingScheduleSchema = new mongoose.Schema(
   { _id: false },
 );
 
+// Online fee a user paid to publish this ride (see poolingOfferChargeService).
+const offerChargeSchema = new mongoose.Schema(
+  {
+    amount: { type: Number, default: 0, min: 0 },
+    orderId: { type: String, default: '', trim: true },
+    paymentId: { type: String, required: true, trim: true },
+    signature: { type: String, default: '', trim: true },
+    status: { type: String, enum: ['paid', 'refunded'], default: 'paid' },
+    paidAt: { type: Date, default: null },
+  },
+  { _id: false },
+);
+
 const poolingRouteSchema = new mongoose.Schema(
   {
     routeName: {
@@ -135,6 +148,8 @@ const poolingRouteSchema = new mongoose.Schema(
       default: 'admin',
       index: true,
     },
+    // Absent on free rides. Hidden by default: routes are sent to every rider.
+    offerCharge: { type: offerChargeSchema, select: false },
     travelDate: {
       type: String,
       default: '',
@@ -225,6 +240,8 @@ const poolingRouteSchema = new mongoose.Schema(
 
 poolingRouteSchema.index({ routeName: 1, originLabel: 1, destinationLabel: 1 });
 poolingRouteSchema.index({ status: 1, active: 1 });
+// One payment publishes one ride.
+poolingRouteSchema.index({ 'offerCharge.paymentId': 1 }, { unique: true, sparse: true });
 
 export const PoolingRoute =
   mongoose.models.TaxiPoolingRoute ||

@@ -1449,6 +1449,11 @@ const serializePoolingRoute = (item = {}, vehicleMap = new Map()) => {
     activeVehicleCount: assignedVehicles.length,
     status: item.status || 'draft',
     active: item.active !== false,
+    offeredByRole: item.offeredByRole || 'admin',
+    travelDate: item.travelDate || '',
+    offerCharge: item.offerCharge
+      ? { amount: Number(item.offerCharge.amount || 0), status: item.offerCharge.status, paymentId: item.offerCharge.paymentId, paidAt: item.offerCharge.paidAt }
+      : null,
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
   };
@@ -10926,7 +10931,7 @@ export const deleteRentalVehicleType = async (id) => {
 };
 
 export const listPoolingRoutes = async () => {
-  const items = await PoolingRoute.find().sort({ createdAt: -1 }).lean();
+  const items = await PoolingRoute.find().select('+offerCharge').sort({ createdAt: -1 }).lean();
   const vehicleIds = [
     ...new Set(
       items

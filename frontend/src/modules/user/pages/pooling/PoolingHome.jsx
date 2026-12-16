@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { userService } from '../../services/userService';
+import { payPoolingOfferFee } from '../../utils/payPoolingOfferFee';
 import toast from 'react-hot-toast';
 
 // Asset Imports
@@ -221,13 +222,20 @@ const PoolingHome = () => {
     }
     setSubmittingOffer(true);
     try {
-      await userService.offerPoolingRide({
+      const offer = {
         from: offerForm.from.trim(),
         to: offerForm.to.trim(),
         travelDate: offerForm.travelDate,
         departureTime: offerForm.departureTime,
         description: offerForm.description.trim(),
-      });
+      };
+      try {
+        await userService.offerPoolingRide(offer);
+      } catch (error) {
+        if (error?.status !== 402) throw error;
+        // The admin charges a fee: pay it, then publish with the payment.
+        await userService.offerPoolingRide({ ...offer, ...(await payPoolingOfferFee(offer)) });
+      }
       toast.success('Your pooling ride is now live!');
       setShowOfferModal(false);
       setOfferForm({
@@ -256,7 +264,7 @@ const PoolingHome = () => {
         );
       }
     } catch (err) {
-      toast.error(err?.response?.data?.message || 'Could not publish ride offer');
+      toast.error(err?.message || 'Could not publish ride offer');
     } finally {
       setSubmittingOffer(false);
     }
