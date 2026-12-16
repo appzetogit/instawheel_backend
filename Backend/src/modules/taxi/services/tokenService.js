@@ -2,8 +2,8 @@ import jwt from 'jsonwebtoken';
 import { env } from '../../../config/env.js';
 import { ApiError } from '../../../utils/ApiError.js';
 
-export const signAccessToken = ({ sub, role }) =>
-  jwt.sign({ role }, env.jwtSecret, {
+export const signAccessToken = ({ sub, role, sid }) =>
+  jwt.sign(sid ? { role, sid } : { role }, env.jwtSecret, {
     subject: sub,
     expiresIn: env.jwtExpiresIn,
   });

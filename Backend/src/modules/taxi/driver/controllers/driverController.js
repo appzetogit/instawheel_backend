@@ -51,7 +51,6 @@ import { storeInlineImage, uploadDataUrl } from "../../../../utils/fileUpload.js
 import {
   comparePassword,
   hashPassword,
-  signAccessToken,
 } from "../services/authService.js";
 import { getDriverCancelStatus } from "../../services/driverCancelLimitService.js";
 import { cancelActiveRideByDriver, cancelScheduledRideByDriver, emitToDriver } from "../../services/dispatchService.js";
@@ -76,6 +75,7 @@ import {
   verifyPoolingDriverOnboardingOtp,
 } from "../services/poolingOnboardingService.js";
 import { verifyAccessToken } from "../../services/tokenService.js";
+import { isSessionReplaced, issueSessionToken, SESSION_REPLACED_MESSAGE } from "../../services/sessionService.js";
 import { clearDriverActiveRideIfStale } from "../../services/rideService.js";
 import { serializeExtraDays } from '../../services/outstationExtraDayService.js';
 import { getWalletSettings } from "../../services/appSettingsService.js";
@@ -2742,7 +2742,7 @@ export const registerDriver = async (req, res) => {
     location: toPoint(coordinates, "location"),
   });
 
-  const token = signAccessToken({ sub: String(driver._id), role: "driver" });
+  const token = await issueSessionToken({ sub: String(driver._id), role: "driver" });
 
   res.status(201).json({
     success: true,
@@ -2782,7 +2782,7 @@ export const loginDriver = async (req, res) => {
 
   await clearDriverActiveRideIfStale(driver);
 
-  const token = signAccessToken({ sub: String(driver._id), role: "driver" });
+  const token = await issueSessionToken({ sub: String(driver._id), role: "driver" });
 
   res.json({
     success: true,
@@ -3345,7 +3345,7 @@ export const saveDriverFcmToken = async (req, res) => {
   const saved = assignPushTokenToEntity(entity, {
     token: req.body?.token,
     platform: req.body?.platform,
-  });
+  }, req.auth?.sid);
 
   // validateModifiedOnly: this save must not be blocked by unrelated legacy
   // fields already on the document (e.g. a driver's `vehicleType` recorded
@@ -7875,7 +7875,10 @@ export const getDriverApprovalStatus = async (req, res) => {
     return;
   }
 
-  const driver = await Driver.findById(payload.sub);
+  const driver = await Driver.findById(payload.sub).select("+authSessionId");
+  if (isSessionReplaced(driver, payload)) {
+    throw new ApiError(401, SESSION_REPLACED_MESSAGE);
+  }
 
   if (!driver) {
     throw new ApiError(404, "Driver not found");

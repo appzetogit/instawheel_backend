@@ -40,6 +40,9 @@ const driverSchema = new mongoose.Schema(
       default: 0,
       min: 0,
     },
+    // Single-device login (services/sessionService.js).
+    authSessionId: { type: String, default: '', select: false },
+    pushSessionId: { type: String, default: '' },
     fcmTokenWeb: {
       type: String,
       default: '',

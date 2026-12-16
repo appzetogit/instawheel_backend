@@ -168,9 +168,15 @@ const saveTokenForRole = async (role, token) => {
   }
 };
 
+// The server drops the previous device's push tokens at each new login, so a new
+// login must register again even though this browser's FCM token is unchanged.
+const loginKey = (role) =>
+  String((role === 'driver' ? getLocalDriverToken() : getLocalUserToken()) || '').slice(-16);
+
 const shouldSkipRegistration = (role, token, platform) => {
   const stored = getStoredRegistration();
-  return stored?.role === role && stored?.token === token && stored?.platform === platform;
+  return stored?.role === role && stored?.token === token && stored?.platform === platform &&
+    stored?.login === loginKey(role);
 };
 
 const registerBrowserFcmToken = async ({ interactive = false } = {}) => {
@@ -235,7 +241,7 @@ const registerBrowserFcmToken = async ({ interactive = false } = {}) => {
   await Promise.all(rolesToSave.map((role) => saveTokenForRole(role, token)));
 
   roles.forEach((role) => {
-    persistRegistration({ role, token, platform });
+    persistRegistration({ role, token, platform, login: loginKey(role) });
   });
 
   return {

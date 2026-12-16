@@ -25,6 +25,7 @@ import {
   normalizeEmployeeCode,
 } from '../../admin/services/employeeAttributionService.js';
 import { hashPassword, signAccessToken } from './authService.js';
+import { issueSessionToken } from '../../services/sessionService.js';
 import {
   findPreferredDriverPortalAccountByPhone,
   startDriverLoginOtp,
@@ -1800,7 +1801,7 @@ export const completeDriverOnboarding = async ({ registrationId, phone, document
     message: 'Driver registration completed successfully',
     driver: publicDriverPayload(driver),
     documents: normalizedDocuments,
-    token: signAccessToken({ sub: String(driver._id), role: 'driver' }),
+    token: await issueSessionToken({ sub: String(driver._id), role: 'driver' }),
     session: publicSessionPayload(session),
   };
 };

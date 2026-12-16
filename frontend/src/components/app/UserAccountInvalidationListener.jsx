@@ -22,7 +22,18 @@ const UserAccountInvalidationListener = () => {
       !location.pathname.startsWith('/taxi/driver');
 
     if (!isUserRoute) {
-      return undefined;
+      if (!location.pathname.startsWith('/taxi/driver')) {
+        return undefined;
+      }
+
+      const handleDriverStale = (event) => {
+        if (event.detail?.role !== 'driver') return;
+        socketService.disconnect();
+        navigate('/taxi/driver/login', { replace: true });
+      };
+
+      window.addEventListener('app:auth-stale', handleDriverStale);
+      return () => window.removeEventListener('app:auth-stale', handleDriverStale);
     }
 
     const handleLogout = (loginState = null) => {

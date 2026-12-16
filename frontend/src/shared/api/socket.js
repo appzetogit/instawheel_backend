@@ -1,5 +1,6 @@
 import { io } from 'socket.io-client';
 import { BACKEND_ORIGIN } from './runtimeConfig';
+import api from './axiosInstance';
 
 const SOCKET_ORIGIN = import.meta.env.VITE_SOCKET_URL || BACKEND_ORIGIN;
 
@@ -202,6 +203,15 @@ class SocketService {
         role: options.role || 'unknown',
         socketId: this.socket?.id || null,
       });
+    });
+
+    // This account signed in on another device. One authenticated call gets the
+    // 401 that the normal logout handling already acts on.
+    this.socket.on('auth:session-replaced', () => {
+      const role = String(getTokenPayload(token)?.role || '').toLowerCase();
+      api.get(role === 'user' ? '/users/me' : '/drivers/me', {
+        headers: { Authorization: `Bearer ${token}` },
+      }).catch(() => {});
     });
 
     this.socket.on('connect_error', (error) => {

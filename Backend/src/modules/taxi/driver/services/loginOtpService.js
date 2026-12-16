@@ -8,7 +8,7 @@ import { PoolingVehicle } from '../../admin/models/PoolingVehicle.js';
 import { Driver } from '../models/Driver.js';
 import { BusDriver } from '../models/BusDriver.js';
 import { DriverLoginSession } from '../models/DriverLoginSession.js';
-import { signAccessToken } from './authService.js';
+import { issueSessionToken } from '../../services/sessionService.js';
 import { sendOtpSms } from '../../services/smsService.js';
 import { resolveDemoOtpForPhone } from '../../services/demoLoginService.js';
 
@@ -549,7 +549,7 @@ export const verifyDriverLoginOtp = async ({ phone, otp, role }) => {
 
   return {
     message: 'OTP verified successfully',
-    token: signAccessToken({ sub: String(account._id), role: normalizedRole }),
+    token: await issueSessionToken({ sub: String(account._id), role: normalizedRole }),
     role: normalizedRole,
     driver:
       normalizedRole === 'owner'

@@ -9,6 +9,7 @@ import { PoolingVehicle } from '../admin/models/PoolingVehicle.js';
 import { User } from '../user/models/User.js';
 import { Dhaba } from '../bus/models/Dhaba.js';
 import { verifyAccessToken } from '../services/tokenService.js';
+import { isSessionReplaced, SESSION_REPLACED_MESSAGE } from '../services/sessionService.js';
 import {
   normalizeAdminPermissions,
   normalizeAdminType,
@@ -40,6 +41,7 @@ const attachResolvedAuth = (req, payload) => {
     sub: payload.sub,
     role: normalizeRole(payload.role),
     originalRole: payload.role,
+    sid: payload.sid || '',
   };
 };
 
@@ -68,10 +70,16 @@ export const authenticate = (allowedRoles = [], options = {}) => async (req, _re
       throw new ApiError(401, 'Unsupported auth role');
     }
 
-    const entity = await Model.findById(payload.sub);
+    const singleSession = normalizedRole === 'user' || normalizedRole === 'driver';
+    const lookup = Model.findById(payload.sub);
+    const entity = await (singleSession ? lookup.select('+authSessionId') : lookup);
 
     if (!entity) {
       throw new ApiError(401, 'Authenticated account no longer exists');
+    }
+
+    if (singleSession && isSessionReplaced(entity, payload)) {
+      throw new ApiError(401, SESSION_REPLACED_MESSAGE);
     }
 
     if (

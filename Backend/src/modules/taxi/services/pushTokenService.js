@@ -34,10 +34,18 @@ export const normalizePushToken = (token) => {
 export const getPushTokenField = (platform) =>
   normalizePushPlatform(platform) === 'web' ? 'fcmTokenWeb' : 'fcmTokenMobile';
 
-export const assignPushTokenToEntity = (entity, { token, platform }) => {
+export const assignPushTokenToEntity = (entity, { token, platform }, sessionId = '') => {
   const normalizedToken = normalizePushToken(token);
   const normalizedPlatform = normalizePushPlatform(platform);
   const fieldName = getPushTokenField(normalizedPlatform);
+
+  // First registration after a new login: the older device's tokens go. Doing this
+  // here, not at login, keeps push working if an app does not register again.
+  if (sessionId && entity.pushSessionId !== sessionId) {
+    entity.fcmTokenWeb = '';
+    entity.fcmTokenMobile = '';
+    entity.pushSessionId = sessionId;
+  }
 
   entity[fieldName] = normalizedToken;
   entity.set?.('fcmTokens', undefined, { strict: false });
